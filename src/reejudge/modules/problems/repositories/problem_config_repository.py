@@ -103,3 +103,6 @@ class ProblemConfigRepository:
             changed_fields.append("updated_at")
             instance.save(update_fields=changed_fields)
         return _to_dto(instance)
+
+    def set_active_bundle(self, problem_id: int, bundle_id: int) -> None:
+        ProblemConfig.objects.filter(id=problem_id).update(active_bundle_id=bundle_id)

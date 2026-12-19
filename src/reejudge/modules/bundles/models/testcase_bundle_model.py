@@ -4,6 +4,7 @@ from django.db import models
 
 from reejudge.core.enums import BundleVerificationStatus
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.bundles.builders.testcase_bundle_builder import TestcaseBundleQuerySet
 
 
 class TestcaseBundle(models.Model):
@@ -28,6 +29,8 @@ class TestcaseBundle(models.Model):
     verification_log = models.TextField(null=True, blank=True)
     uploaded_by_user_id = models.IntegerField()
     created_at = models.DateTimeField(default=utc_now)
+
+    objects = TestcaseBundleQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

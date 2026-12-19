@@ -22,6 +22,7 @@ _SCORER_LANGUAGES: dict[str, str] = {
     "scorer.py": LanguageCode.PY312.value,
     "helpers/scorer.py": LanguageCode.PY312.value,
 }
+MANIFEST_FILENAME = "manifest.json"
 _DETERMINISTIC_ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 
 
@@ -123,6 +124,11 @@ def build_judgels_manifest(
     }
 
 
+def extract_checker_language(manifest: dict[str, Any]) -> str | None:
+    scorer = manifest.get("custom_scorer")
+    return str(scorer["language"]) if isinstance(scorer, dict) and "language" in scorer else None
+
+
 def repack_bundle_with_manifest(
     original_zip_bytes: bytes,
     manifest: dict[str, Any],
@@ -131,11 +137,11 @@ def repack_bundle_with_manifest(
     with zipfile.ZipFile(io.BytesIO(original_zip_bytes), "r") as src:
         for info in src.infolist():
             name = info.filename.lstrip("/")
-            if not info.is_dir() and name != "manifest.json":
+            if not info.is_dir() and name != MANIFEST_FILENAME:
                 files[name] = src.read(info)
 
     manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
-    files["manifest.json"] = manifest_json.encode("utf-8")
+    files[MANIFEST_FILENAME] = manifest_json.encode("utf-8")
 
     out_buf = io.BytesIO()
     with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as dst:
