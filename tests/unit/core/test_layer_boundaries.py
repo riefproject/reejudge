@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+SRC_ROOT = Path(__file__).resolve().parents[3] / "src" / "reejudge"
+
+
+def _collect_imports(py_file: Path) -> set[str]:
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module)
+    return imported
+
+
+def _iter_python_files(directory: Path) -> list[Path]:
+    if not directory.exists():
+        return []
+    return sorted(directory.rglob("*.py"))
+
+
+def _assert_no_forbidden_imports(directory: Path, forbidden_prefixes: tuple[str, ...]) -> None:
+    violations: list[str] = []
+    for py_file in _iter_python_files(directory):
+        for target in sorted(_collect_imports(py_file)):
+            if any(
+                target == prefix or target.startswith(f"{prefix}.") for prefix in forbidden_prefixes
+            ):
+                rel = py_file.relative_to(SRC_ROOT)
+                violations.append(f"{rel} imports {target}")
+    assert not violations, "Layer boundary violations:\n" + "\n".join(violations)
+
+
+def test_core_does_not_import_modules_or_edx_bridge() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "core",
+        ("reejudge.modules", "reejudge.edx_bridge"),
+    )
+
+
+def test_problems_does_not_import_contests() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "problems",
+        ("reejudge.modules.contests",),
+    )
+
+
+def test_problems_services_do_not_bypass_repositories() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "problems" / "services",
+        (
+            "reejudge.modules.problems.models",
+            "reejudge.modules.problems.builders",
+        ),
+    )
+
+
+def test_problems_controllers_do_not_bypass_services() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "problems" / "controllers",
+        (
+            "reejudge.modules.problems.models",
+            "reejudge.modules.problems.builders",
+            "reejudge.modules.problems.repositories",
+        ),
+    )
