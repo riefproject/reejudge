@@ -60,7 +60,10 @@ ENV WORKER_CONCURRENCY=1 \
     BUNDLE_CACHE_DIR=/var/cache/reejudge/bundles \
     LANGUAGES_CONFIG_PATH=/opt/reejudge/languages.toml
 
-ENTRYPOINT ["/usr/local/bin/reejudge-worker"]
+COPY scripts/entrypoint.sh /opt/reejudge/entrypoint.sh
+RUN chmod +x /opt/reejudge/entrypoint.sh
+
+ENTRYPOINT ["/opt/reejudge/entrypoint.sh"]
 
 FROM runtime AS linux-test
 COPY --from=rust-builder /usr/local/cargo /usr/local/cargo
