@@ -1,0 +1,3 @@
+user default off
+user oj_host on >{{ REEJUDGE_REDIS_HOST_PASSWORD }} ~oj:* +@read +@write +@stream +@sortedset +@scripting +ping -@dangerous -flushall -flushdb -config -keys
+user oj_worker on >{{ REEJUDGE_REDIS_WORKER_PASSWORD }} ~oj:jobs:* ~oj:results ~oj:status_cache:* +xreadgroup +xack +xadd +xgroup +xautoclaim +xpending +set +ping -@dangerous -flushall -flushdb -config -keys

@@ -25,6 +25,7 @@ worker/target/
 !.env.example
 *.acl
 !*.acl.example
+!tutor_plugin/tutorreejudge/templates/reejudge/apps/redis/users.acl
 benchmarks/results/
 
 # OS / IDE
