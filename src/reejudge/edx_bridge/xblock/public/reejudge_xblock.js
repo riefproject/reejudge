@@ -9,9 +9,12 @@ function ReejudgeXBlockInit(runtime, element, initArgs) {
     }
   }
 
-  element.dataset.reejudgeReady = "true";
-  if (initArgs && initArgs.problem_id !== undefined) {
-    element.dataset.problemId = String(initArgs.problem_id);
+  var domEl = element && element.jquery ? element[0] : element;
+  if (domEl && domEl.dataset) {
+    domEl.dataset.reejudgeReady = "true";
+    if (initArgs && initArgs.problem_id !== undefined && initArgs.problem_id !== null) {
+      domEl.dataset.problemId = String(initArgs.problem_id);
+    }
   }
   notifyHeight();
 }

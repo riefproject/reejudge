@@ -102,13 +102,17 @@ class ReejudgeXBlock(
         problem_id = self._resolve_or_register_problem_id(usage_key, course_id)
 
         template = _load_package_text("templates/student_shell.html")
+        is_staff = self._resolve_is_staff()
         body = template.format(
             problem_id=problem_id if problem_id is not None else "",
             usage_key=html.escape(usage_key),
+            course_id=html.escape(course_id),
             api_base=f"/{API_V1_PREFIX}",
+            is_staff="true" if is_staff else "false",
             display_name=html.escape(str(self.display_name)),
         )
         fragment = Fragment(body)
+        fragment.add_css_url("/oj-assets/reejudge-xblock.css")
         fragment.add_javascript(_load_package_text("public/reejudge_xblock.js"))
         fragment.initialize_js(
             "ReejudgeXBlockInit",
@@ -117,6 +121,8 @@ class ReejudgeXBlock(
                 "usage_key": usage_key,
                 "course_id": course_id,
                 "api_base_url": f"/{API_V1_PREFIX}",
+                "app_base": "/oj/",
+                "is_staff": is_staff,
                 "submit_handler_url": self.runtime.handler_url(self, "submit_code"),
             },
         )

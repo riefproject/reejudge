@@ -148,6 +148,9 @@ def test_xblock_satisfies_v6_2_scorable_completable_and_view_contracts() -> None
     student_frag = block.student_view()
     assert isinstance(student_frag, Fragment)
     assert "reejudge-xblock-shell" in student_frag.body_html()
+    assert "/oj-assets/reejudge-xblock.js" in student_frag.body_html()
+    assert "/oj-assets/reejudge-xblock.css" in student_frag.head_html()
+    assert 'data-app-base="/oj/"' in student_frag.body_html()
     assert student_frag.js_init_fn == "ReejudgeXBlockInit"
     assert isinstance(student_frag.json_init_args["problem_id"], int)
     assert "plugin.resize" in student_frag.foot_html()
@@ -223,8 +226,17 @@ def test_course_tabs_enforce_rbac_and_render_fragments() -> None:
     assert OnlineJudgeTab.is_enabled(course, student) is True
     assert OnlineJudgeTab.is_enabled(course, staff) is True
 
-    admin_frag = OnlineJudgeAdminTab().render_to_fragment(request=object(), course=course)
-    learner_frag = OnlineJudgeTab().render_to_fragment(request=object(), course=course)
+    admin_tab = OnlineJudgeAdminTab()
+    learner_tab = OnlineJudgeTab()
+    assert admin_tab.link_func(course, None) == (
+        "/oj/admin/courses/course-v1:Polban+CS101+2026/submissions"
+    )
+    assert learner_tab.link_func(course, None) == (
+        "/oj/courses/course-v1:Polban+CS101+2026/submissions"
+    )
+
+    admin_frag = admin_tab.render_to_fragment(request=object(), course=course)
+    learner_frag = learner_tab.render_to_fragment(request=object(), course=course)
     assert isinstance(admin_frag, Fragment)
     assert isinstance(learner_frag, Fragment)
     assert "reejudge_admin" in admin_frag.body_html()
@@ -278,6 +290,7 @@ def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
 
     patches_dir = REPO_ROOT / "tutor_plugin" / "tutorreejudge" / "patches"
     expected_patches = {
+        "caddyfile-lms",
         "local-docker-compose-services",
         "openedx-cms-common-settings",
         "openedx-lms-common-settings",

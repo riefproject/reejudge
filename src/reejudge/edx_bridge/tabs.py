@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from web_fragments.fragment import Fragment
 
@@ -47,6 +49,7 @@ class BaseReejudgeCourseTab(TabFragmentViewMixin, CourseTab):
 
     is_dynamic = True
     is_default = False
+    route_prefix: str = "/oj/courses"
 
     @classmethod
     def _has_tab_access(cls, user: UserLike, course_id: str) -> bool:
@@ -58,17 +61,30 @@ class BaseReejudgeCourseTab(TabFragmentViewMixin, CourseTab):
             return False
         return cls._has_tab_access(user, _extract_course_id(course))
 
+    def _build_spa_url(self, course: object) -> str:
+        course_id = _extract_course_id(course)
+        return f"{self.route_prefix}/{quote(course_id, safe=':+@')}/submissions"
+
+    @property
+    def link_func(self) -> Callable[[object, object], str]:
+        def _link_func(course: object, _reverse_func: object = None) -> str:
+            return self._build_spa_url(course)
+
+        return _link_func
+
     def render_to_fragment(self, request: object, course: object, **kwargs: object) -> Fragment:
         del request, kwargs
         course_id = html.escape(_extract_course_id(course))
         safe_title = html.escape(self.title)
         safe_type = html.escape(self.type)
+        spa_url = html.escape(self._build_spa_url(course))
         return Fragment(
             f'<div class="reejudge-course-tab" '
             f'data-tab-type="{safe_type}" '
             f'data-course-id="{course_id}" '
             f'data-api-base="/{API_V1_PREFIX}">'
             f"<h2>{safe_title}</h2>"
+            f'<p><a href="{spa_url}">Open {safe_title}</a></p>'
             f'<div data-role="reejudge-tab-root"></div>'
             f"</div>"
         )
@@ -80,6 +96,7 @@ class OnlineJudgeAdminTab(BaseReejudgeCourseTab):
     type = "reejudge_admin"
     title = "OJ Admin"
     priority = 55
+    route_prefix = "/oj/admin/courses"
 
     @classmethod
     def _has_tab_access(cls, user: UserLike, course_id: str) -> bool:
@@ -92,6 +109,7 @@ class OnlineJudgeTab(BaseReejudgeCourseTab):
     type = "reejudge"
     title = "Online Judge"
     priority = 56
+    route_prefix = "/oj/courses"
 
     @classmethod
     def _has_tab_access(cls, user: UserLike, course_id: str) -> bool:
