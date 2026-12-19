@@ -56,3 +56,18 @@ class BundleDownloadDTO:
     filename: str
     archive_size_bytes: int
     stream: BinaryIO
+
+
+@dataclass(frozen=True, slots=True)
+class CopyFromProblemInputDTO:
+    target_problem_id: int
+    source_problem_id: int
+    actor_user_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class CopyFromProblemOutputDTO:
+    target_problem_id: int
+    source_problem_id: int
+    config_copied: bool
+    copied_bundle: BundleDTO | None

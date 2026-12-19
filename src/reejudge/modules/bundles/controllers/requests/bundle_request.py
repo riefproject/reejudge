@@ -6,7 +6,7 @@ from django.core.files.uploadedfile import UploadedFile
 from rest_framework import serializers
 
 from reejudge.core.errors.exceptions import InvalidPayloadError
-from reejudge.modules.bundles.dtos import UploadBundleInputDTO
+from reejudge.modules.bundles.dtos import CopyFromProblemInputDTO, UploadBundleInputDTO
 
 
 class UploadBundleRequestSerializer(serializers.Serializer):
@@ -64,4 +64,23 @@ class UploadBundleRequestSerializer(serializers.Serializer):
             uploaded_by_user_id=uploaded_by_user_id,
             archive_bytes=archive_bytes,
             subtask_points=self._parse_subtask_points(),
+        )
+
+
+class CopyFromProblemRequestSerializer(serializers.Serializer):
+    source_problem_id = serializers.IntegerField(
+        min_value=1,
+        help_text="Numeric problem_id of the source problem to copy config and active bundle from.",
+    )
+
+    def to_input_dto(
+        self,
+        *,
+        target_problem_id: int,
+        actor_user_id: int,
+    ) -> CopyFromProblemInputDTO:
+        return CopyFromProblemInputDTO(
+            target_problem_id=target_problem_id,
+            source_problem_id=int(self.validated_data["source_problem_id"]),
+            actor_user_id=actor_user_id,
         )

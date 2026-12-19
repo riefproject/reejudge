@@ -14,3 +14,10 @@ class BundleResponseSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
     manifest_json = serializers.DictField(child=serializers.JSONField())
     created_at = serializers.DateTimeField()
+
+
+class CopyFromProblemResponseSerializer(serializers.Serializer):
+    target_problem_id = serializers.IntegerField()
+    source_problem_id = serializers.IntegerField()
+    config_copied = serializers.BooleanField()
+    copied_bundle = BundleResponseSerializer(allow_null=True)

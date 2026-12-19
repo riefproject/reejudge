@@ -99,3 +99,21 @@ ERROR_INVALID_HMAC_EXAMPLE = OpenApiExample(
     response_only=True,
     status_codes=["401"],
 )
+
+COPY_FROM_REQUEST_EXAMPLE = OpenApiExample(
+    name="CopyFromProblemRequest",
+    value={"source_problem_id": 101},
+    request_only=True,
+)
+
+COPY_FROM_RESPONSE_EXAMPLE = OpenApiExample(
+    name="CopyFromProblemResponse",
+    value={
+        "target_problem_id": 107,
+        "source_problem_id": 101,
+        "config_copied": True,
+        "copied_bundle": BUNDLE_UPLOAD_READY_EXAMPLE.value,
+    },
+    response_only=True,
+    status_codes=["200"],
+)

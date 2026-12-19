@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from typing import Any
+
+from reejudge.core.constants import (
+    DEFAULT_COMPILE_MEMORY_LIMIT_KB,
+    DEFAULT_COMPILE_TIME_LIMIT_MS,
+    DEFAULT_WALL_TIME_EXTRA_MS,
+    GRADING_JOB_SCHEMA_VERSION,
+    GRADING_TYPE_BLACKBOX_BATCH,
+)
+from reejudge.core.enums import JobKind
+from reejudge.modules.problems.dtos.problem_config_dto import ProblemConfigDTO
+
+
+def build_verify_checker_job_message(
+    *,
+    job_id: str,
+    bundle_id: int,
+    problem: ProblemConfigDTO,
+    bundle_sha256: str,
+    checker_language: str,
+    enqueued_at_ms: int,
+) -> dict[str, Any]:
+    return {
+        "schema_version": GRADING_JOB_SCHEMA_VERSION,
+        "job_id": job_id,
+        "job_kind": JobKind.VERIFY_CHECKER.value,
+        "submission_id": None,
+        "grading_run_id": None,
+        "custom_run_id": None,
+        "bundle_id": bundle_id,
+        "grading_type": GRADING_TYPE_BLACKBOX_BATCH,
+        "problem_id": problem.id,
+        "bundle_sha256": bundle_sha256,
+        "language": checker_language,
+        "source_code": "",
+        "custom_input": None,
+        "limits": {
+            "time_limit_ms": problem.time_limit_ms,
+            "memory_limit_kb": problem.memory_limit_kb,
+            "wall_time_limit_ms": problem.time_limit_ms + DEFAULT_WALL_TIME_EXTRA_MS,
+            "compile_time_limit_ms": DEFAULT_COMPILE_TIME_LIMIT_MS,
+            "compile_memory_limit_kb": DEFAULT_COMPILE_MEMORY_LIMIT_KB,
+        },
+        "scoring": {
+            "style": problem.scoring_style,
+            "max_score": problem.max_score,
+            "checker_type": problem.checker_type,
+            "float_epsilon": problem.float_epsilon,
+            "checker_language": checker_language,
+        },
+        "enqueued_at_ms": enqueued_at_ms,
+    }
