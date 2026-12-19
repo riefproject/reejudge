@@ -285,10 +285,15 @@ def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
     assert expected_patches.issubset({p.name for p in patches_dir.iterdir() if p.is_file()})
 
     services_patch = (patches_dir / "local-docker-compose-services").read_text(encoding="utf-8")
+    lms_settings_patch = (patches_dir / "openedx-lms-common-settings").read_text(encoding="utf-8")
     assert services_patch.startswith("reejudge-redis:\n")
     assert "../plugins/reejudge/apps/redis/users.acl:" in services_patch
     assert "../../data/reejudge-redis:/data" in services_patch
     assert "DJANGO_SETTINGS_MODULE: lms.envs.tutor.production" in services_patch
+    assert (
+        'REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "drf_spectacular.openapi.AutoSchema"'
+        in lms_settings_patch
+    )
 
     acl_text = (
         REPO_ROOT

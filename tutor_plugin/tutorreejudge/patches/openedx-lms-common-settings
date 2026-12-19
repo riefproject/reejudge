@@ -1,5 +1,6 @@
 if "drf_spectacular" not in INSTALLED_APPS:
     INSTALLED_APPS.append("drf_spectacular")
+REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "drf_spectacular.openapi.AutoSchema"
 
 REEJUDGE_REDIS_URL = "redis://oj_host:{{ REEJUDGE_REDIS_HOST_PASSWORD }}@{{ REEJUDGE_REDIS_HOST }}:{{ REEJUDGE_REDIS_PORT }}/0"
 REEJUDGE_BROKER_TIMEOUT_SECONDS = {{ REEJUDGE_BROKER_TIMEOUT_SECONDS }}
