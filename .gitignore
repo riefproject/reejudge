@@ -23,6 +23,8 @@ worker/target/
 .env
 .env.*
 !.env.example
+*.acl
+!*.acl.example
 benchmarks/results/
 
 # OS / IDE

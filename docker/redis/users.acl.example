@@ -1,0 +1,10 @@
+# Reejudge Redis 7 Least-Privilege ACL Template
+# Copy to users.acl and replace <*_PASSWORD> placeholders with strong secrets before production use.
+
+user default off
+
+user oj_host on ><HOST_PASSWORD> ~oj:jobs:* ~oj:pending:* ~oj:status_cache:* ~oj:scoreboard:* +ping +select +xadd +evalsha +script|load +zadd +zrem +zcard +zremrangebyscore +expire +get +set +del
+
+user oj_worker on ><WORKER_PASSWORD> ~oj:jobs:* ~oj:results ~oj:status_cache:* +ping +select +xreadgroup +xack +xautoclaim +xpending +xgroup|create +xadd +set
+
+user oj_consumer on ><CONSUMER_PASSWORD> ~oj:results ~oj:jobs:* ~oj:pending:* ~oj:status_cache:* ~oj:scoreboard:* +ping +select +xreadgroup +xack +xautoclaim +xpending +xgroup|create +xadd +zrem +del

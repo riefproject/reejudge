@@ -81,3 +81,9 @@ class MaxPendingJobsExceededError(ReejudgeError):
     code = "MAX_PENDING_JOBS_EXCEEDED"
     http_status = 429
     default_message = "Too many pending grading jobs."
+
+
+class BrokerUnavailableError(ReejudgeError):
+    code = "BROKER_UNAVAILABLE"
+    http_status = 503
+    default_message = "Grading queue broker is temporarily unavailable."

@@ -86,3 +86,8 @@ class BundleVerificationStatus(StrEnum):
 class TriggerKind(StrEnum):
     INITIAL = "INITIAL"
     REJUDGE = "REJUDGE"
+
+
+class ScoreboardView(StrEnum):
+    OFFICIAL = "OFFICIAL"
+    FROZEN = "FROZEN"

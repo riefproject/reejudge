@@ -1,0 +1,41 @@
+services:
+  reejudge-redis:
+    image: redis:7-alpine
+    container_name: reejudge-redis
+    restart: unless-stopped
+    ports:
+      - "${REEJUDGE_REDIS_PORT:-6380}:6379"
+    environment:
+      REEJUDGE_REDIS_HOST_PASS: "${REEJUDGE_REDIS_HOST_PASS:-dev_host_pass}"
+      REEJUDGE_REDIS_WORKER_PASS: "${REEJUDGE_REDIS_WORKER_PASS:-dev_worker_pass}"
+      REEJUDGE_REDIS_CONSUMER_PASS: "${REEJUDGE_REDIS_CONSUMER_PASS:-dev_consumer_pass}"
+    volumes:
+      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./users.acl.example:/usr/local/etc/redis/users.acl.template:ro
+      - reejudge_redis_data:/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed \
+          -e "s|<HOST_PASSWORD>|$$REEJUDGE_REDIS_HOST_PASS|g" \
+          -e "s|<WORKER_PASSWORD>|$$REEJUDGE_REDIS_WORKER_PASS|g" \
+          -e "s|<CONSUMER_PASSWORD>|$$REEJUDGE_REDIS_CONSUMER_PASS|g" \
+          /usr/local/etc/redis/users.acl.template > /tmp/users.acl
+        exec redis-server /usr/local/etc/redis/redis.conf --aclfile /tmp/users.acl
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "redis-cli --user oj_host --pass \"$$REEJUDGE_REDIS_HOST_PASS\" ping | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  reejudge_redis_data:

@@ -4,6 +4,12 @@ from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
     OpenEdxOrDjangoAccessAdapter,
 )
+from reejudge.core.interfaces.broker_interface import JobBrokerPort
 from reejudge.core.interfaces.storage_interface import BundleStoragePort
 
-__all__ = ["BundleStoragePort", "CourseAccessPort", "OpenEdxOrDjangoAccessAdapter"]
+__all__ = [
+    "BundleStoragePort",
+    "CourseAccessPort",
+    "JobBrokerPort",
+    "OpenEdxOrDjangoAccessAdapter",
+]
