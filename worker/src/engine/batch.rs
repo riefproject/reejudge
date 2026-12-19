@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::checker::{build_builtin_checker, Checker};
+use crate::checker::custom::CustomCheckerRunner;
+use crate::checker::{build_builtin_checker, Checker, CheckerOutcome};
 use crate::config::{LanguageProfile, LanguagesConfig};
 use crate::contracts::{
-    BundleManifest, GradingResultDetails, JobLimits, JobScoring, LanguageCode, ManifestMode,
-    ManifestTestCase, ManifestTestGroup, ScoringStyle, TestCaseResult, TestGroupResult, Verdict,
+    BundleManifest, CheckerType, GradingResultDetails, JobLimits, JobScoring, LanguageCode,
+    ManifestMode, ManifestTestCase, ManifestTestGroup, ScoringStyle, TestCaseResult,
+    TestGroupResult, Verdict,
 };
 use crate::engine::aggregator::{
     aggregate_batch_sum, aggregate_icpc, aggregate_subtasks_min, AggregatedGrade,
@@ -17,6 +19,7 @@ use crate::engine::compiler::{CompileOutcome, SolutionCompiler};
 use crate::engine::custom_run::{
     build_execute_spec, execute_custom_run, STDIN_FILENAME, STDOUT_FILENAME,
 };
+use crate::engine::verify_checker::{verify_custom_checker, VerifyCheckerOutcome};
 use crate::error::WorkerError;
 use crate::sandbox::{Sandbox, SandboxFactory, SandboxRunSpec};
 
@@ -86,13 +89,13 @@ impl BatchEngine {
             return Ok(compile_error_outcome(compiled));
         }
 
-        let checker = build_builtin_checker(req.scoring.checker_type, req.scoring.float_epsilon)?;
+        let checker = self.prepare_checker(slot_index, req).await?;
         let exec_box = self.prepare_execute_box(slot_index, profile, &compiled.executable_bytes)?;
         let run_spec = build_execute_spec(profile, &req.limits);
 
         let eval_ctx = EvaluationContext {
             exec_box: exec_box.as_ref(),
-            checker: checker.as_ref(),
+            checker: &checker,
             run_spec: &run_spec,
             executable_filename: &profile.executable_filename,
             bundle_dir: &req.bundle_dir,
@@ -139,6 +142,46 @@ impl BatchEngine {
             req,
         )
         .await
+    }
+
+    pub async fn verify_checker(
+        &self,
+        slot_index: u32,
+        bundle_dir: &Path,
+        manifest: &BundleManifest,
+        limits: &JobLimits,
+    ) -> Result<VerifyCheckerOutcome, WorkerError> {
+        verify_custom_checker(
+            &self.compiler,
+            &self.languages,
+            slot_index,
+            bundle_dir,
+            manifest,
+            limits,
+        )
+        .await
+    }
+
+    async fn prepare_checker(
+        &self,
+        slot_index: u32,
+        req: &GradeRequest,
+    ) -> Result<ActiveChecker, WorkerError> {
+        if req.scoring.checker_type == CheckerType::CustomScorer {
+            let runner = CustomCheckerRunner::prepare(
+                &self.sandbox_factory,
+                &self.compiler,
+                &self.languages,
+                slot_index,
+                &req.bundle_dir,
+                &req.manifest,
+                &req.limits,
+            )
+            .await?;
+            return Ok(ActiveChecker::Custom(Box::new(runner)));
+        }
+        let builtin = build_builtin_checker(req.scoring.checker_type, req.scoring.float_epsilon)?;
+        Ok(ActiveChecker::Builtin(builtin))
     }
 
     fn prepare_execute_box(
@@ -214,9 +257,28 @@ fn aggregate_grade(
     }
 }
 
+enum ActiveChecker {
+    Builtin(Box<dyn Checker>),
+    Custom(Box<CustomCheckerRunner>),
+}
+
+impl ActiveChecker {
+    async fn check(
+        &self,
+        input: &[u8],
+        expected: &[u8],
+        actual: &[u8],
+    ) -> Result<CheckerOutcome, WorkerError> {
+        match self {
+            Self::Builtin(checker) => checker.check(input, expected, actual),
+            Self::Custom(runner) => runner.check(input, expected, actual).await,
+        }
+    }
+}
+
 struct EvaluationContext<'a> {
     exec_box: &'a dyn Sandbox,
-    checker: &'a dyn Checker,
+    checker: &'a ActiveChecker,
     run_spec: &'a SandboxRunSpec,
     executable_filename: &'a str,
     bundle_dir: &'a Path,
@@ -277,7 +339,8 @@ impl EvaluationContext<'_> {
             let actual_bytes = self.exec_box.read_file(STDOUT_FILENAME).unwrap_or_default();
             let checked = self
                 .checker
-                .check(&input_bytes, &expected_bytes, &actual_bytes)?;
+                .check(&input_bytes, &expected_bytes, &actual_bytes)
+                .await?;
             (checked.verdict, checked.score_str)
         };
 

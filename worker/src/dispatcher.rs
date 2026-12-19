@@ -100,9 +100,10 @@ impl JobDispatcher {
                 self.execute_custom_run(slot_index, msg, picked_up_at_ms)
                     .await
             }
-            JobKind::VerifyChecker => Err(WorkerError::Checker(
-                "custom checker verification is not enabled in this build".into(),
-            )),
+            JobKind::VerifyChecker => {
+                self.execute_verify_checker(slot_index, msg, picked_up_at_ms)
+                    .await
+            }
         }
     }
 
@@ -179,6 +180,46 @@ impl JobDispatcher {
         result.max_time_ms = Some(outcome.result.time_ms);
         result.max_memory_kb = Some(outcome.result.memory_kb);
         result.custom_run_result = Some(outcome.result);
+        Ok(result)
+    }
+
+    async fn execute_verify_checker(
+        &self,
+        slot_index: u32,
+        msg: &GradingJobMessage,
+        picked_up_at_ms: i64,
+    ) -> Result<GradingResultMessage, WorkerError> {
+        let sha256 = msg.bundle_sha256.as_deref().ok_or_else(|| {
+            WorkerError::InvalidInput("VERIFY_CHECKER job missing bundle_sha256".into())
+        })?;
+        let bundle_dir = self
+            .bundle_store
+            .ensure_bundle(msg.problem_id, sha256)
+            .await?;
+        let manifest = load_bundle_manifest(&bundle_dir)?;
+
+        let outcome = self
+            .engine
+            .verify_checker(slot_index, &bundle_dir, &manifest, &msg.limits)
+            .await?;
+        let telemetry = self.build_telemetry(
+            msg,
+            picked_up_at_ms,
+            outcome.compile_ms,
+            0,
+            outcome.pch_used,
+        );
+
+        let mut result = build_base_result(msg, GradingStatus::Graded, telemetry);
+        result.submission_id = None;
+        result.grading_run_id = None;
+        result.custom_run_id = None;
+        result.verdict = Some(if outcome.result.passed {
+            Verdict::Ac
+        } else {
+            Verdict::Ce
+        });
+        result.checker_verification_result = Some(outcome.result);
         Ok(result)
     }
 

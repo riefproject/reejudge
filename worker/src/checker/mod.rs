@@ -1,3 +1,4 @@
+pub mod custom;
 pub mod diff;
 pub mod float_epsilon;
 
@@ -29,6 +30,41 @@ impl CheckerOutcome {
             custom_points: None,
             custom_percent: None,
         }
+    }
+
+    pub fn system_error() -> Self {
+        Self {
+            verdict: Verdict::Se,
+            score_str: "0".to_string(),
+            custom_points: None,
+            custom_percent: None,
+        }
+    }
+
+    pub fn ok_points(points: f64) -> Self {
+        Self {
+            verdict: Verdict::Ok,
+            score_str: format_score_number(points),
+            custom_points: Some(points),
+            custom_percent: None,
+        }
+    }
+
+    pub fn ok_percent(percent: f64) -> Self {
+        Self {
+            verdict: Verdict::Ok,
+            score_str: format!("{}%", format_score_number(percent)),
+            custom_points: None,
+            custom_percent: Some(percent),
+        }
+    }
+}
+
+fn format_score_number(val: f64) -> String {
+    if (val.fract()).abs() < 1e-9 {
+        format!("{}", val.round() as i64)
+    } else {
+        format!("{val}")
     }
 }
 
