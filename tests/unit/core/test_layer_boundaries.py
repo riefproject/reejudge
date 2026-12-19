@@ -140,3 +140,18 @@ def test_grading_processors_and_services_do_not_bypass_repositories() -> None:
     )
     _assert_no_forbidden_imports(SRC_ROOT / "modules" / "grading" / "processors", forbidden)
     _assert_no_forbidden_imports(SRC_ROOT / "modules" / "grading" / "services", forbidden)
+
+
+def test_edx_bridge_is_a_thin_adapter_without_direct_orm_or_deprecated_imports() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "edx_bridge",
+        (
+            "xblock.fragment",
+            "pkg_resources",
+            "reejudge.modules.problems.models",
+            "reejudge.modules.problems.builders",
+            "reejudge.modules.bundles.models",
+            "reejudge.modules.submissions.models",
+            "reejudge.modules.grading.models",
+        ),
+    )

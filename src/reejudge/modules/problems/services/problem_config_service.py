@@ -64,6 +64,20 @@ class ProblemConfigService:
             )
         return updated
 
+    def ensure_problem_for_usage_key(
+        self,
+        *,
+        usage_key: str,
+        course_id: str,
+        slug: str,
+    ) -> ProblemConfigDTO:
+        config, _ = self._repository.get_or_create_for_usage_key(
+            usage_key=usage_key.strip(),
+            course_id=course_id.strip(),
+            slug=slug.strip() or "problem",
+        )
+        return config
+
     def resolve_course_id(self, problem_id: int) -> str:
         config = self._repository.get_by_id(problem_id)
         return config.course_id if config is not None else ""

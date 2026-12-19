@@ -1,0 +1,46 @@
+  reejudge-redis:
+    image: {{ REEJUDGE_REDIS_IMAGE }}
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ../../plugins/reejudge/apps/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ../../plugins/reejudge/apps/redis/users.acl:/usr/local/etc/redis/users.acl:ro
+      - reejudge_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--user", "oj_host", "--pass", "{{ REEJUDGE_REDIS_HOST_PASSWORD }}", "PING"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  reejudge-consumer:
+    image: {{ DOCKER_IMAGE_OPENEDX }}
+    restart: unless-stopped
+    command: ["python", "manage.py", "lms", "reejudge_consume_results", "--reconcile-interval-sec=15"]
+    depends_on:
+      - lms
+      - reejudge-redis
+    environment:
+      SERVICE_VARIANT: lms
+
+{% if REEJUDGE_ENABLE_LOCAL_WORKER %}
+  reejudge-worker:
+    image: {{ REEJUDGE_WORKER_IMAGE }}
+    restart: unless-stopped
+    privileged: true
+    cgroup: host
+    stop_grace_period: 45s
+    tmpfs:
+      - /var/local/lib/isolate:size=256M,exec,dev,suid
+    depends_on:
+      - reejudge-redis
+      - lms
+    environment:
+      WORKER_ID: "worker-local-0"
+      WORKER_CONCURRENCY: "{{ REEJUDGE_LOCAL_WORKER_CONCURRENCY }}"
+      ISOLATE_BOX_ID_OFFSET: "{{ REEJUDGE_LOCAL_WORKER_BOX_ID_OFFSET }}"
+      SANDBOX_MODE: "isolate"
+      REDIS_URL: "redis://oj_worker:{{ REEJUDGE_REDIS_WORKER_PASSWORD }}@{{ REEJUDGE_REDIS_HOST }}:{{ REEJUDGE_REDIS_PORT }}/0"
+      LMS_BASE_URL: "http://lms:8000"
+      WORKER_API_KEY: "{{ REEJUDGE_WORKER_API_KEY }}"
+      WORKER_HMAC_SECRET: "{{ REEJUDGE_WORKER_HMAC_SECRET }}"
+{% endif %}

@@ -1,0 +1,22 @@
+[project]
+name = "tutor-reejudge"
+version = "0.1.0"
+description = "Tutor plugin deploying reejudge-redis, reejudge-consumer, and optional local reejudge-worker for Open edX"
+requires-python = ">=3.12"
+dependencies = [
+    "tutor>=18.0.0",
+]
+
+[project.entry-points."tutor.plugin.v1"]
+reejudge = "tutorreejudge.plugin"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tutorreejudge*"]
+
+[tool.setuptools.package-data]
+tutorreejudge = ["templates/**/*", "patches/*"]

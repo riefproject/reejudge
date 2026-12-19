@@ -1,0 +1,33 @@
+services:
+  reejudge-worker:
+    image: "${REEJUDGE_WORKER_IMAGE:-reejudge-worker:latest}"
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    restart: unless-stopped
+    privileged: true
+    cgroup: host
+    stop_grace_period: 45s
+    tmpfs:
+      - /var/local/lib/isolate:size=256M,exec,dev,suid
+    volumes:
+      - reejudge_bundle_cache:/var/cache/reejudge/bundles
+    environment:
+      WORKER_ID: "${WORKER_ID:-worker-vm-0}"
+      WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-1}"
+      ISOLATE_BOX_ID_OFFSET: "${ISOLATE_BOX_ID_OFFSET:-0}"
+      SANDBOX_MODE: "isolate"
+      PCH_DIR: "/opt/reejudge/pch"
+      LANGUAGES_CONFIG_PATH: "/opt/reejudge/languages.toml"
+      BUNDLE_CACHE_DIR: "/var/cache/reejudge/bundles"
+      MAX_BUNDLE_CACHE_MB: "${MAX_BUNDLE_CACHE_MB:-2048}"
+      GRACEFUL_SHUTDOWN_TIMEOUT_SECS: "${GRACEFUL_SHUTDOWN_TIMEOUT_SECS:-35}"
+      REDIS_URL: "${REDIS_URL:?REDIS_URL must be set}"
+      LMS_BASE_URL: "${LMS_BASE_URL:?LMS_BASE_URL must be set}"
+      WORKER_API_KEY: "${WORKER_API_KEY:?WORKER_API_KEY must be set}"
+      WORKER_HMAC_SECRET: "${WORKER_HMAC_SECRET:?WORKER_HMAC_SECRET must be set}"
+      RUST_LOG: "${RUST_LOG:-info}"
+
+volumes:
+  reejudge_bundle_cache:
