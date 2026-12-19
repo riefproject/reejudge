@@ -163,7 +163,6 @@ pub fn build_isolate_run_args(box_id: u32, meta_path: &Path, spec: &SandboxRunSp
 
     let mut args = vec![
         "--cg".to_string(),
-        "--cg-timing".to_string(),
         format!("--box-id={box_id}"),
         format!("--cg-mem={}", spec.memory_limit_kb),
         format!("-k{}", spec.stack_limit_kb),
@@ -191,8 +190,11 @@ pub fn build_isolate_run_args(box_id: u32, meta_path: &Path, spec: &SandboxRunSp
 
     for mount in &spec.mounts {
         let host = mount.host_path.display();
-        let mode = if mount.read_only { ":ro" } else { ":rw" };
-        args.push(format!("--dir={}={host}{mode}", mount.sandbox_path));
+        if mount.read_only {
+            args.push(format!("--dir={}={host}", mount.sandbox_path));
+        } else {
+            args.push(format!("--dir={}={host}:rw", mount.sandbox_path));
+        }
     }
 
     for (k, v) in &spec.env {

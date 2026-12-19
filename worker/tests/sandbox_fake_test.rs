@@ -101,13 +101,13 @@ fn isolate_args_include_cgroups_stack_extra_time_ro_mounts_and_no_network() {
 
     let args = build_isolate_run_args(3, &PathBuf::from("/tmp/run.meta"), &spec);
     assert!(args.contains(&"--cg".to_string()));
-    assert!(args.contains(&"--cg-timing".to_string()));
+    assert!(!args.contains(&"--cg-timing".to_string()));
     assert!(args.contains(&"--box-id=3".to_string()));
     assert!(args.contains(&"--cg-mem=262144".to_string()));
     assert!(args.contains(&"-k262144".to_string()));
     assert!(args.contains(&"-x0.5".to_string()));
     assert!(args.contains(&"--processes=1".to_string()));
-    assert!(args.contains(&"--dir=/opt/reejudge/pch=/opt/reejudge/pch:ro".to_string()));
+    assert!(args.contains(&"--dir=/opt/reejudge/pch=/opt/reejudge/pch".to_string()));
     assert!(!args.contains(&"--share-net".to_string()));
 }
 
