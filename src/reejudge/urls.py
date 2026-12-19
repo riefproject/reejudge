@@ -14,6 +14,7 @@ REEJUDGE_SPECTACULAR_SETTINGS: dict[str, object] = {
     "TITLE": "Reejudge Online Judge API",
     "DESCRIPTION": "External Online Judge plugin REST API for Open edX (release/ulmo.2).",
     "VERSION": "1.0.0",
+    "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
         "ScoringStyleEnum": "reejudge.core.enums.ScoringStyle",
     },

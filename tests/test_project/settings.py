@@ -73,6 +73,7 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "External Online Judge plugin REST API for Open edX (release/ulmo.2).",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
         "ScoringStyleEnum": "reejudge.core.enums.ScoringStyle",
     },
