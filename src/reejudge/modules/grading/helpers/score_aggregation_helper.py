@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import TypeAlias
 
 from reejudge.core.enums import GradeSyncStatus, GradingPolicy, GradingStatus, ScoringStyle, Verdict
 from reejudge.modules.grading.dtos.grading_result_dto import (
@@ -16,8 +17,8 @@ NON_PENALTY_ICPC_VERDICTS: frozenset[str] = frozenset(
     {Verdict.AC.value, Verdict.CE.value, Verdict.SE.value, "IE"}
 )
 
-type PolicySelector = Callable[[list[OfficialSubmissionRunDTO]], OfficialSubmissionRunDTO]
-type CompletionRule = Callable[[str | None, float, float, float], bool]
+PolicySelector: TypeAlias = Callable[[list[OfficialSubmissionRunDTO]], OfficialSubmissionRunDTO]
+CompletionRule: TypeAlias = Callable[[str | None, float, float, float], bool]
 
 
 def compute_effective_score(agg_input: ScoreAggregationInputDTO) -> ScoreAggregationOutputDTO:
