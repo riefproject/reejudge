@@ -1,0 +1,20 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: linux-test
+    privileged: true
+    cgroup: host
+    tmpfs:
+      - /var/local/lib/isolate:size=256M,exec,dev,suid
+    environment:
+      WORKER_ID: worker-dev-0
+      WORKER_CONCURRENCY: "1"
+      SANDBOX_MODE: isolate
+      ISOLATE_BOX_ID_OFFSET: "0"
+      PCH_DIR: /opt/reejudge/pch
+      LANGUAGES_CONFIG_PATH: /opt/reejudge/languages.toml
+      REDIS_URL: "redis://oj_worker:dev_worker_pass@host.docker.internal:6380/0"
+      LMS_BASE_URL: "http://host.docker.internal:8000"
+      RUST_LOG: info

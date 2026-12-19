@@ -1,0 +1,273 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use reejudge_worker::config::LanguagesConfig;
+use reejudge_worker::contracts::{
+    BundleManifest, CheckerType, JobLimits, JobScoring, LanguageCode, ManifestMode,
+    ManifestTestCase, ManifestTestGroup, ScoringStyle, Verdict,
+};
+use reejudge_worker::engine::batch::{BatchEngine, CustomRunRequest, GradeRequest};
+use reejudge_worker::pch::verify_pch_hit;
+use reejudge_worker::sandbox::isolate::IsolateSandboxFactory;
+use reejudge_worker::sandbox::SandboxFactory;
+use tempfile::TempDir;
+
+const LINUX_LANGUAGES_PATH: &str = "/opt/reejudge/languages.toml";
+const LINUX_PCH_DIR: &str = "/opt/reejudge/pch";
+
+fn linux_languages() -> Arc<LanguagesConfig> {
+    Arc::new(
+        LanguagesConfig::from_path(Path::new(LINUX_LANGUAGES_PATH))
+            .expect("load /opt/reejudge/languages.toml"),
+    )
+}
+
+fn single_case_bundle(input: &[u8], expected: &[u8]) -> (TempDir, BundleManifest) {
+    let dir = TempDir::new().expect("temp bundle dir");
+    fs::write(dir.path().join("p_1.in"), input).expect("write in");
+    fs::write(dir.path().join("p_1.out"), expected).expect("write out");
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Batch,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "p_1.in".into(),
+                output: "p_1.out".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+    };
+    (dir, manifest)
+}
+
+fn limits(tl_ms: u64, ml_kb: u64) -> JobLimits {
+    JobLimits {
+        time_limit_ms: tl_ms,
+        memory_limit_kb: ml_kb,
+        wall_time_limit_ms: tl_ms + 5000,
+        compile_time_limit_ms: 15_000,
+        compile_memory_limit_kb: 524_288,
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_grades_ac_wa_tle_mle_rte_and_ce() {
+    let factory = Arc::new(IsolateSandboxFactory::new(0));
+    let engine = BatchEngine::new(factory, linux_languages(), PathBuf::from(LINUX_PCH_DIR));
+    let (bundle, manifest) = single_case_bundle(b"19 23\n", b"42\n");
+
+    let run = |source: &str, ml_kb: u64, tl_ms: u64| GradeRequest {
+        language: LanguageCode::Cpp20,
+        source_code: source.into(),
+        limits: limits(tl_ms, ml_kb),
+        scoring: JobScoring {
+            style: ScoringStyle::Icpc,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir: bundle.path().to_path_buf(),
+        manifest: manifest.clone(),
+    };
+
+    let ac = engine
+        .grade_submission(
+            0,
+            &run(
+                "#include <bits/stdc++.h>\nint main(){long long a,b;std::cin>>a>>b;std::cout<<a+b<<'\\n';}\n",
+                131_072,
+                2000,
+            ),
+        )
+        .await
+        .expect("ac");
+    assert_eq!(ac.verdict, Verdict::Ac);
+    assert!(ac.pch_used);
+
+    let wa = engine
+        .grade_submission(
+            0,
+            &run(
+                "#include <iostream>\nint main(){std::cout<<0<<'\\n';}\n",
+                131_072,
+                2000,
+            ),
+        )
+        .await
+        .expect("wa");
+    assert_eq!(wa.verdict, Verdict::Wa);
+
+    let tle = engine
+        .grade_submission(
+            0,
+            &run(
+                "int main(){volatile int x=0;while(1){x++;}}\n",
+                131_072,
+                500,
+            ),
+        )
+        .await
+        .expect("tle");
+    assert_eq!(tle.verdict, Verdict::Tle);
+
+    let mle = engine
+        .grade_submission(
+            0,
+            &run(
+                "#include <vector>\nint main(){std::vector<char> v(96*1024*1024, 1);return v[0];}\n",
+                32_768,
+                2000,
+            ),
+        )
+        .await
+        .expect("mle");
+    assert_eq!(mle.verdict, Verdict::Mle);
+
+    let rte = engine
+        .grade_submission(0, &run("int main(){return 1;}\n", 131_072, 2000))
+        .await
+        .expect("rte");
+    assert_eq!(rte.verdict, Verdict::Rte);
+
+    let ce = engine
+        .grade_submission(0, &run("int main( { broken }\n", 131_072, 2000))
+        .await
+        .expect("ce");
+    assert_eq!(ce.verdict, Verdict::Ce);
+}
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_deep_recursion_passes_with_stack_limit() {
+    let factory = Arc::new(IsolateSandboxFactory::new(10));
+    let engine = BatchEngine::new(factory, linux_languages(), PathBuf::from(LINUX_PCH_DIR));
+    let (bundle, manifest) = single_case_bundle(b"200000\n", b"200000\n");
+
+    let dfs_code = r#"
+#include <iostream>
+long long dfs(int n) {
+    volatile char pad[32];
+    pad[0] = static_cast<char>(n & 1);
+    if (n == 0) return 0;
+    return 1 + dfs(n - 1) + (pad[0] & 0);
+}
+int main() {
+    int n;
+    std::cin >> n;
+    std::cout << dfs(n) << '\n';
+}
+"#;
+    let out = engine
+        .grade_submission(
+            0,
+            &GradeRequest {
+                language: LanguageCode::Cpp20,
+                source_code: dfs_code.into(),
+                limits: limits(3000, 131_072),
+                scoring: JobScoring {
+                    style: ScoringStyle::Icpc,
+                    max_score: 100.0,
+                    checker_type: CheckerType::Diff,
+                    float_epsilon: None,
+                    checker_language: None,
+                },
+                bundle_dir: bundle.path().to_path_buf(),
+                manifest,
+            },
+        )
+        .await
+        .expect("deep recursion");
+    assert_eq!(out.verdict, Verdict::Ac);
+}
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_blocks_outbound_network_and_fork_bomb() {
+    let factory = Arc::new(IsolateSandboxFactory::new(20));
+    let engine = BatchEngine::new(factory, linux_languages(), PathBuf::from(LINUX_PCH_DIR));
+
+    let net_out = engine
+        .run_custom(
+            0,
+            &CustomRunRequest {
+                language: LanguageCode::Py312,
+                source_code: "import socket\ns = socket.create_connection(('1.1.1.1', 80), timeout=1)\nprint('CONNECTED')\n".into(),
+                custom_input: String::new(),
+                limits: limits(2000, 131_072),
+            },
+        )
+        .await
+        .expect("network test");
+    assert_ne!(net_out.verdict, Verdict::Ok);
+    assert!(!net_out.result.stdout_text.contains("CONNECTED"));
+
+    let fork_out = engine
+        .run_custom(
+            0,
+            &CustomRunRequest {
+                language: LanguageCode::C,
+                source_code: "#include <unistd.h>\nint main(){for(int i=0;i<16;i++){if(fork()>0)return 2;}return 0;}\n".into(),
+                custom_input: String::new(),
+                limits: limits(1000, 65_536),
+            },
+        )
+        .await
+        .expect("fork bomb test");
+    assert_ne!(fork_out.verdict, Verdict::Se);
+}
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_cpp20_pch_hit_reduces_compile_time() {
+    let langs = linux_languages();
+    assert!(verify_pch_hit(Path::new(LINUX_PCH_DIR), &langs));
+
+    let factory: Arc<dyn SandboxFactory> = Arc::new(IsolateSandboxFactory::new(30));
+    let with_pch = BatchEngine::new(
+        Arc::clone(&factory),
+        Arc::clone(&langs),
+        PathBuf::from(LINUX_PCH_DIR),
+    );
+    let no_pch = BatchEngine::new(factory, langs, PathBuf::from("/nonexistent-pch"));
+
+    let req = CustomRunRequest {
+        language: LanguageCode::Cpp20,
+        source_code: "#include <bits/stdc++.h>\nint main(){std::cout<<42<<'\\n';}\n".into(),
+        custom_input: String::new(),
+        limits: limits(2000, 131_072),
+    };
+
+    let out_with = with_pch.run_custom(0, &req).await.expect("with pch");
+    let out_without = no_pch.run_custom(0, &req).await.expect("without pch");
+
+    assert!(out_with.pch_used);
+    assert!(!out_without.pch_used);
+    assert!(
+        out_with.compile_ms < out_without.compile_ms,
+        "expected PCH compile ({} ms) < non-PCH compile ({} ms)",
+        out_with.compile_ms,
+        out_without.compile_ms
+    );
+}
+
+#[test]
+#[ignore = "requires Linux /proc filesystem"]
+fn isolate_linux_idle_rss_under_30mb() {
+    let status = fs::read_to_string("/proc/self/status").expect("read /proc/self/status");
+    let rss_kb = status
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("VmRSS:")
+                .and_then(|rest| rest.split_whitespace().next())
+                .and_then(|val| val.parse::<u64>().ok())
+        })
+        .expect("VmRSS entry");
+    assert!(rss_kb < 30_720, "expected RSS < 30 MB, got {rss_kb} KB");
+}
