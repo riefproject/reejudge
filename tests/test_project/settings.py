@@ -65,6 +65,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
     ],
+    "EXCEPTION_HANDLER": "reejudge.core.errors.exception_handler.reejudge_exception_handler",
 }
 
 SPECTACULAR_SETTINGS = {
