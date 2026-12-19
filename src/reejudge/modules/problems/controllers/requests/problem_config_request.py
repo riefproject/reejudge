@@ -62,33 +62,14 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
 
     def to_dto(self) -> UpdateProblemConfigDTO:
         data: dict[str, Any] = dict(self.validated_data)
-        provided = frozenset(data.keys())
-
-        raw_langs = data.get("allowed_languages")
-        languages = tuple(dict.fromkeys(raw_langs)) if raw_langs is not None else None
-
-        raw_due = data.get("due_date")
-        due_date = to_utc(raw_due) if raw_due is not None else None
-
-        raw_slug = data.get("slug")
-        slug = raw_slug.strip() if isinstance(raw_slug, str) else None
-
-        return UpdateProblemConfigDTO(
-            slug=slug,
-            mode=data.get("mode"),
-            scoring_style=data.get("scoring_style"),
-            grading_policy=data.get("grading_policy"),
-            checker_type=data.get("checker_type"),
-            float_epsilon=data.get("float_epsilon"),
-            time_limit_ms=data.get("time_limit_ms"),
-            memory_limit_kb=data.get("memory_limit_kb"),
-            allowed_languages=languages,
-            max_score=data.get("max_score"),
-            completion_threshold=data.get("completion_threshold"),
-            max_attempts=data.get("max_attempts"),
-            allow_custom_run=data.get("allow_custom_run"),
-            show_correctness=data.get("show_correctness"),
-            due_date=due_date,
-            reject_late_submissions=data.get("reject_late_submissions"),
-            provided_fields=provided,
-        )
+        kwargs: dict[str, Any] = {}
+        for key, value in data.items():
+            if key == "allowed_languages":
+                kwargs[key] = tuple(dict.fromkeys(value))
+            elif key == "due_date":
+                kwargs[key] = to_utc(value) if value is not None else None
+            elif key == "slug":
+                kwargs[key] = value.strip()
+            else:
+                kwargs[key] = value
+        return UpdateProblemConfigDTO(**kwargs)

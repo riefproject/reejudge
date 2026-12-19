@@ -47,9 +47,6 @@ def test_repository_create_lookup_list_and_update() -> None:
             time_limit_ms=3000,
             allowed_languages=(LanguageCode.CPP20.value,),
             max_attempts=5,
-            provided_fields=frozenset(
-                {"scoring_style", "time_limit_ms", "allowed_languages", "max_attempts"}
-            ),
         ),
     )
     assert updated is not None

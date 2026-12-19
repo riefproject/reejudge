@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
+
+from reejudge.core.types import UNSET, MaybeUnset
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,23 +49,29 @@ class ProblemSummaryDTO:
 
 @dataclass(frozen=True, slots=True)
 class UpdateProblemConfigDTO:
-    slug: str | None = None
-    mode: str | None = None
-    scoring_style: str | None = None
-    grading_policy: str | None = None
-    checker_type: str | None = None
-    float_epsilon: float | None = None
-    time_limit_ms: int | None = None
-    memory_limit_kb: int | None = None
-    allowed_languages: tuple[str, ...] | None = None
-    max_score: float | None = None
-    completion_threshold: float | None = None
-    max_attempts: int | None = None
-    allow_custom_run: bool | None = None
-    show_correctness: str | None = None
-    due_date: datetime | None = None
-    reject_late_submissions: bool | None = None
-    provided_fields: frozenset[str] = frozenset()
+    slug: MaybeUnset[str] = UNSET
+    mode: MaybeUnset[str] = UNSET
+    scoring_style: MaybeUnset[str] = UNSET
+    grading_policy: MaybeUnset[str] = UNSET
+    checker_type: MaybeUnset[str] = UNSET
+    float_epsilon: MaybeUnset[float | None] = UNSET
+    time_limit_ms: MaybeUnset[int] = UNSET
+    memory_limit_kb: MaybeUnset[int] = UNSET
+    allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
+    max_score: MaybeUnset[float] = UNSET
+    completion_threshold: MaybeUnset[float] = UNSET
+    max_attempts: MaybeUnset[int | None] = UNSET
+    allow_custom_run: MaybeUnset[bool] = UNSET
+    show_correctness: MaybeUnset[str] = UNSET
+    due_date: MaybeUnset[datetime | None] = UNSET
+    reject_late_submissions: MaybeUnset[bool] = UNSET
+
+    def provided_changes(self) -> dict[str, object]:
+        return {
+            item.name: value
+            for item in fields(self)
+            if (value := getattr(self, item.name)) is not UNSET
+        }
 
 
 @dataclass(frozen=True, slots=True)

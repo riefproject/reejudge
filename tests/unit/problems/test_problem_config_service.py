@@ -63,8 +63,7 @@ class InMemoryProblemConfigRepository:
         current = self._items.get(problem_id)
         if current is None:
             return None
-        changes = {field: getattr(dto, field) for field in dto.provided_fields}
-        updated = replace(current, **changes)
+        updated = replace(current, **dto.provided_changes())
         self._items[problem_id] = updated
         return updated
 
@@ -140,18 +139,6 @@ def test_update_admin_config_valid_boundaries_succeed() -> None:
             max_attempts=1,
             checker_type=CheckerType.FLOAT_EPSILON.value,
             float_epsilon=1e-6,
-            provided_fields=frozenset(
-                {
-                    "time_limit_ms",
-                    "memory_limit_kb",
-                    "allowed_languages",
-                    "completion_threshold",
-                    "max_score",
-                    "max_attempts",
-                    "checker_type",
-                    "float_epsilon",
-                }
-            ),
         ),
     )
     assert updated.time_limit_ms == 100
@@ -165,9 +152,6 @@ def test_update_admin_config_valid_boundaries_succeed() -> None:
             memory_limit_kb=524_288,
             completion_threshold=1.0,
             max_attempts=None,
-            provided_fields=frozenset(
-                {"time_limit_ms", "memory_limit_kb", "completion_threshold", "max_attempts"}
-            ),
         ),
     )
     assert upper.time_limit_ms == 10_000
@@ -179,76 +163,25 @@ def test_update_admin_config_valid_boundaries_succeed() -> None:
 @pytest.mark.parametrize(
     ("dto", "expected_exc"),
     [
+        (UpdateProblemConfigDTO(time_limit_ms=99), InvalidPayloadError),
+        (UpdateProblemConfigDTO(time_limit_ms=10_001), InvalidPayloadError),
+        (UpdateProblemConfigDTO(memory_limit_kb=16_383), InvalidPayloadError),
+        (UpdateProblemConfigDTO(memory_limit_kb=524_289), InvalidPayloadError),
+        (UpdateProblemConfigDTO(allowed_languages=()), InvalidPayloadError),
+        (UpdateProblemConfigDTO(allowed_languages=("JAVA",)), InvalidLanguageError),
+        (UpdateProblemConfigDTO(completion_threshold=-0.01), InvalidPayloadError),
+        (UpdateProblemConfigDTO(completion_threshold=1.01), InvalidPayloadError),
+        (UpdateProblemConfigDTO(max_score=0.0), InvalidPayloadError),
+        (UpdateProblemConfigDTO(max_attempts=0), InvalidPayloadError),
+        (UpdateProblemConfigDTO(slug="   "), InvalidPayloadError),
         (
-            UpdateProblemConfigDTO(time_limit_ms=99, provided_fields=frozenset({"time_limit_ms"})),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                time_limit_ms=10_001, provided_fields=frozenset({"time_limit_ms"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                memory_limit_kb=16_383, provided_fields=frozenset({"memory_limit_kb"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                memory_limit_kb=524_289, provided_fields=frozenset({"memory_limit_kb"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                allowed_languages=(), provided_fields=frozenset({"allowed_languages"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                allowed_languages=("JAVA",), provided_fields=frozenset({"allowed_languages"})
-            ),
-            InvalidLanguageError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                completion_threshold=-0.01, provided_fields=frozenset({"completion_threshold"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                completion_threshold=1.01, provided_fields=frozenset({"completion_threshold"})
-            ),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(max_score=0.0, provided_fields=frozenset({"max_score"})),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(max_attempts=0, provided_fields=frozenset({"max_attempts"})),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(slug="   ", provided_fields=frozenset({"slug"})),
-            InvalidPayloadError,
-        ),
-        (
-            UpdateProblemConfigDTO(
-                checker_type=CheckerType.FLOAT_EPSILON.value,
-                provided_fields=frozenset({"checker_type"}),
-            ),
+            UpdateProblemConfigDTO(checker_type=CheckerType.FLOAT_EPSILON.value),
             InvalidPayloadError,
         ),
         (
             UpdateProblemConfigDTO(
                 checker_type=CheckerType.FLOAT_EPSILON.value,
                 float_epsilon=0.0,
-                provided_fields=frozenset({"checker_type", "float_epsilon"}),
             ),
             InvalidPayloadError,
         ),
@@ -275,10 +208,7 @@ def test_update_admin_config_rejects_clearing_epsilon_on_float_checker() -> None
     with pytest.raises(InvalidPayloadError):
         service.update_admin_config(
             config.id,
-            UpdateProblemConfigDTO(
-                float_epsilon=None,
-                provided_fields=frozenset({"float_epsilon"}),
-            ),
+            UpdateProblemConfigDTO(float_epsilon=None),
         )
 
 

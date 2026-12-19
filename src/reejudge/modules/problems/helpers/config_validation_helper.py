@@ -11,6 +11,7 @@ from reejudge.core.enums import (
     ShowCorrectness,
 )
 from reejudge.core.errors.exceptions import InvalidLanguageError, InvalidPayloadError
+from reejudge.core.types import is_set
 from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemConfigDTO,
     ProblemSummaryDTO,
@@ -50,7 +51,7 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
     )
 
 
-def _validate_languages(languages: tuple[str, ...] | None) -> None:
+def _validate_languages(languages: tuple[str, ...]) -> None:
     if not languages:
         raise InvalidPayloadError(
             "allowed_languages must contain at least one supported language.",
@@ -72,64 +73,58 @@ def validate_problem_config_update(
     current: ProblemConfigDTO,
     update: UpdateProblemConfigDTO,
 ) -> None:
-    provided = update.provided_fields
-
-    if "slug" in provided and (not update.slug or not update.slug.strip()):
+    if is_set(update.slug) and not update.slug.strip():
         raise InvalidPayloadError("slug must not be empty.", details={"field": "slug"})
 
     for field_name, allowed_values in _ENUM_FIELDS.items():
-        if field_name in provided:
-            val = getattr(update, field_name)
-            if val not in allowed_values:
-                raise InvalidPayloadError(
-                    f"Invalid value for {field_name}.",
-                    details={"field": field_name, "allowed": sorted(allowed_values)},
-                )
-
-    if "time_limit_ms" in provided:
-        tl = update.time_limit_ms
-        if tl is None or not (MIN_TIME_LIMIT_MS <= tl <= MAX_TIME_LIMIT_MS):
+        val = getattr(update, field_name)
+        if is_set(val) and val not in allowed_values:
             raise InvalidPayloadError(
-                f"time_limit_ms must be between {MIN_TIME_LIMIT_MS} and {MAX_TIME_LIMIT_MS}.",
-                details={"field": "time_limit_ms"},
+                f"Invalid value for {field_name}.",
+                details={"field": field_name, "allowed": sorted(allowed_values)},
             )
 
-    if "memory_limit_kb" in provided:
-        ml = update.memory_limit_kb
-        if ml is None or not (MIN_MEMORY_LIMIT_KB <= ml <= MAX_MEMORY_LIMIT_KB):
-            raise InvalidPayloadError(
-                f"memory_limit_kb must be between {MIN_MEMORY_LIMIT_KB} and {MAX_MEMORY_LIMIT_KB}.",
-                details={"field": "memory_limit_kb"},
-            )
+    if is_set(update.time_limit_ms) and not (
+        MIN_TIME_LIMIT_MS <= update.time_limit_ms <= MAX_TIME_LIMIT_MS
+    ):
+        raise InvalidPayloadError(
+            f"time_limit_ms must be between {MIN_TIME_LIMIT_MS} and {MAX_TIME_LIMIT_MS}.",
+            details={"field": "time_limit_ms"},
+        )
 
-    if "allowed_languages" in provided:
+    if is_set(update.memory_limit_kb) and not (
+        MIN_MEMORY_LIMIT_KB <= update.memory_limit_kb <= MAX_MEMORY_LIMIT_KB
+    ):
+        raise InvalidPayloadError(
+            f"memory_limit_kb must be between {MIN_MEMORY_LIMIT_KB} and {MAX_MEMORY_LIMIT_KB}.",
+            details={"field": "memory_limit_kb"},
+        )
+
+    if is_set(update.allowed_languages):
         _validate_languages(update.allowed_languages)
 
-    if "max_score" in provided and not _is_positive_finite(update.max_score):
+    if is_set(update.max_score) and not _is_positive_finite(update.max_score):
         raise InvalidPayloadError(
             "max_score must be greater than 0.", details={"field": "max_score"}
         )
 
-    if "completion_threshold" in provided:
-        threshold = update.completion_threshold
-        if (
-            threshold is None
-            or not math.isfinite(threshold)
-            or not (MIN_COMPLETION_THRESHOLD <= threshold <= MAX_COMPLETION_THRESHOLD)
-        ):
-            raise InvalidPayloadError(
-                "completion_threshold must be between 0.0 and 1.0.",
-                details={"field": "completion_threshold"},
-            )
+    if is_set(update.completion_threshold) and (
+        not math.isfinite(update.completion_threshold)
+        or not (MIN_COMPLETION_THRESHOLD <= update.completion_threshold <= MAX_COMPLETION_THRESHOLD)
+    ):
+        raise InvalidPayloadError(
+            "completion_threshold must be between 0.0 and 1.0.",
+            details={"field": "completion_threshold"},
+        )
 
-    if "max_attempts" in provided and update.max_attempts is not None and update.max_attempts < 1:
+    if is_set(update.max_attempts) and update.max_attempts is not None and update.max_attempts < 1:
         raise InvalidPayloadError(
             "max_attempts must be at least 1 or null.",
             details={"field": "max_attempts"},
         )
 
     if (
-        "float_epsilon" in provided
+        is_set(update.float_epsilon)
         and update.float_epsilon is not None
         and not _is_positive_finite(update.float_epsilon)
     ):
@@ -138,9 +133,9 @@ def validate_problem_config_update(
             details={"field": "float_epsilon"},
         )
 
-    effective_checker = update.checker_type if "checker_type" in provided else current.checker_type
+    effective_checker = update.checker_type if is_set(update.checker_type) else current.checker_type
     effective_epsilon = (
-        update.float_epsilon if "float_epsilon" in provided else current.float_epsilon
+        update.float_epsilon if is_set(update.float_epsilon) else current.float_epsilon
     )
     if effective_checker == CheckerType.FLOAT_EPSILON.value and not _is_positive_finite(
         effective_epsilon

@@ -91,10 +91,10 @@ class ProblemConfigRepository:
             return None
 
         changed_fields: list[str] = []
-        fields_to_apply = dto.provided_fields & _UPDATABLE_FIELDS
-        for field_name in fields_to_apply:
-            value = getattr(dto, field_name)
-            if field_name == "allowed_languages" and value is not None:
+        for field_name, value in dto.provided_changes().items():
+            if field_name not in _UPDATABLE_FIELDS:
+                continue
+            if field_name == "allowed_languages" and isinstance(value, tuple):
                 value = list(value)
             setattr(instance, field_name, value)
             changed_fields.append(field_name)
