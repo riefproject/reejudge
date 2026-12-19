@@ -5,8 +5,9 @@ from typing import Any, Protocol
 from reejudge.core.constants import (
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
     DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
+    DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
 )
-from reejudge.core.enums import JobPriority
+from reejudge.core.enums import JobPriority, ScoreboardView
 
 
 class JobBrokerPort(Protocol):
@@ -51,3 +52,18 @@ class ResultsStreamConsumerPort(Protocol):
         min_idle_ms: int = DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
         count: int = 10,
     ) -> list[tuple[str, dict[str, Any]]]: ...
+
+
+class ScoreboardCachePort(Protocol):
+    def get_scoreboard(self, contest_id: int, view: ScoreboardView) -> dict[str, Any] | None: ...
+
+    def set_scoreboard(
+        self,
+        contest_id: int,
+        view: ScoreboardView,
+        payload: dict[str, Any],
+        *,
+        ttl_sec: int = DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
+    ) -> None: ...
+
+    def invalidate_scoreboard(self, contest_id: int) -> None: ...

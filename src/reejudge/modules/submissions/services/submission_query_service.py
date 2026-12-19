@@ -107,6 +107,52 @@ class SubmissionQueryService:
         )
         return [_to_history_item(item, should_mask=mask) for item in records]
 
+    def list_course_submissions_for_user(
+        self,
+        course_id: str,
+        *,
+        user_id: int,
+        is_staff: bool,
+        problem_id: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[SubmissionHistoryItemDTO]:
+        records = self._submission_repo.list_for_course_user(
+            course_id,
+            user_id,
+            problem_id=problem_id,
+            limit=limit,
+            offset=offset,
+        )
+        now = utc_now()
+        problem_mask_cache: dict[int, bool] = {}
+        items: list[SubmissionHistoryItemDTO] = []
+        for record in records:
+            mask = problem_mask_cache.get(record.problem_id)
+            if mask is None:
+                problem = self._problem_repo.get_by_id(record.problem_id)
+                if problem is None:
+                    mask = False
+                else:
+                    contest_end = (
+                        self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
+                        if self._contest_deadline_resolver is not None
+                        else None
+                    )
+                    effective_deadline = resolve_effective_deadline(
+                        contest_end_time=contest_end,
+                        config_due_date=problem.due_date,
+                    )
+                    mask = should_mask_correctness(
+                        show_correctness=problem.show_correctness,
+                        due_date=effective_deadline,
+                        now=now,
+                        is_staff=is_staff,
+                    )
+                problem_mask_cache[record.problem_id] = mask
+            items.append(_to_history_item(record, should_mask=mask))
+        return items
+
     def list_course_submissions_for_admin(
         self,
         course_id: str,

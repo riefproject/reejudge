@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.interfaces.access_interface import (
+    CourseAccessPort,
+    OpenEdxOrDjangoAccessAdapter,
+)
+from reejudge.core.permissions import IsCourseStaff, IsEnrolledOrStaff
+from reejudge.modules.contests.controllers.requests import (
+    CreateContestRequestSerializer,
+    UpdateContestRequestSerializer,
+)
+from reejudge.modules.contests.controllers.responses import (
+    ContestListResponseSerializer,
+    ContestResponseSerializer,
+    LeaderboardResponseSerializer,
+)
+from reejudge.modules.contests.controllers.samples import (
+    CREATE_CONTEST_REQUEST_EXAMPLE,
+    LEADERBOARD_RESPONSE_EXAMPLE,
+)
+from reejudge.modules.contests.services import ContestService
+
+
+class AdminCourseContestCreateController(APIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Create a contest and attach course problems",
+        request=CreateContestRequestSerializer,
+        responses={
+            201: ContestResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[CREATE_CONTEST_REQUEST_EXAMPLE],
+    )
+    def post(self, request: Request, course_id: str) -> Response:
+        serializer = CreateContestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        contest = self._service.create_contest(serializer.to_input_dto(course_id=course_id))
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_201_CREATED)
+
+
+class AdminContestDetailController(APIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        contest_id = self.kwargs.get("contest_id")
+        return self._service.resolve_course_id(contest_id) if isinstance(contest_id, int) else ""
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Retrieve contest configuration and problem mappings",
+        responses={
+            200: ContestResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, contest_id: int) -> Response:
+        del request
+        contest = self._service.get_contest(contest_id)
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Update contest settings or problem aliases and invalidate scoreboard cache",
+        request=UpdateContestRequestSerializer,
+        responses={
+            200: ContestResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def patch(self, request: Request, contest_id: int) -> Response:
+        serializer = UpdateContestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        contest = self._service.update_contest(contest_id, serializer.to_input_dto())
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+
+class CourseContestsListController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="List contests registered for a course",
+        responses={
+            200: ContestListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, course_id: str) -> Response:
+        del request
+        contests = self._service.list_course_contests(course_id)
+        return Response(
+            ContestListResponseSerializer({"results": contests}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContestLeaderboardController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Get ICPC or IOI contest leaderboard (automatic freeze_time and Redis cache)",
+        responses={
+            200: LeaderboardResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[LEADERBOARD_RESPONSE_EXAMPLE],
+    )
+    def get(self, request: Request, course_id: str, contest_id: int) -> Response:
+        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        board = self._service.get_leaderboard(
+            course_id=course_id,
+            contest_id=contest_id,
+            is_staff=is_staff,
+        )
+        return Response(LeaderboardResponseSerializer(board).data, status=status.HTTP_200_OK)

@@ -155,3 +155,18 @@ def test_edx_bridge_is_a_thin_adapter_without_direct_orm_or_deprecated_imports()
             "reejudge.modules.grading.models",
         ),
     )
+
+
+def test_contests_controllers_and_services_do_not_bypass_repositories() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "contests" / "services",
+        ("reejudge.modules.contests.models", "reejudge.modules.contests.builders"),
+    )
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "contests" / "controllers",
+        (
+            "reejudge.modules.contests.models",
+            "reejudge.modules.contests.builders",
+            "reejudge.modules.contests.repositories",
+        ),
+    )

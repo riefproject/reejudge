@@ -272,3 +272,55 @@ class CustomRunStatusController(APIView):
             is_staff=is_staff,
         )
         return Response(CustomRunStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)
+
+
+class CourseMySubmissionsController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(
+        self,
+        query_service: SubmissionQueryService | None = None,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._query_service = (
+            query_service if query_service is not None else SubmissionQueryService()
+        )
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="List the authenticated user's submissions across all problems in a course",
+        parameters=[PaginationQuerySerializer],
+        responses={
+            200: SubmissionHistoryListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, course_id: str) -> Response:
+        query = PaginationQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        page = query.validated_data["page"]
+        page_size = query.validated_data["page_size"]
+
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        raw_problem_id = request.query_params.get("problem_id")
+        problem_id = int(raw_problem_id) if raw_problem_id and raw_problem_id.isdigit() else None
+        items = self._query_service.list_course_submissions_for_user(
+            course_id,
+            user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+            problem_id=problem_id,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+        payload = {"page": page, "page_size": page_size, "results": items}
+        return Response(
+            SubmissionHistoryListResponseSerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )

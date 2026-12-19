@@ -61,6 +61,16 @@ class SubmissionRepositoryPort(Protocol):
         offset: int = 0,
     ) -> list[SubmissionRecordDTO]: ...
 
+    def list_for_course_user(
+        self,
+        course_id: str,
+        user_id: int,
+        *,
+        problem_id: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[SubmissionRecordDTO]: ...
+
     def list_for_course_admin(
         self,
         course_id: str,

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from django.db import models
 
+from reejudge.modules.contests.builders.contest_builder import ContestProblemQuerySet
+
 
 class ContestProblem(models.Model):
     contest = models.ForeignKey(
@@ -16,6 +18,8 @@ class ContestProblem(models.Model):
     )
     alias = models.CharField(max_length=16)
     sort_order = models.IntegerField(default=0)
+
+    objects = ContestProblemQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

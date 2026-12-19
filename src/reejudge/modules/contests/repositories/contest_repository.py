@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from django.db import transaction
+
+from reejudge.core.types import is_set
+from reejudge.modules.contests.dtos.contest_dto import (
+    ContestDTO,
+    ContestProblemEntryInputDTO,
+    ContestProblemItemDTO,
+    ContestSubmissionRowDTO,
+    CreateContestInputDTO,
+    UpdateContestInputDTO,
+)
+from reejudge.modules.contests.models.contest_model import Contest
+from reejudge.modules.contests.models.contest_problem_model import ContestProblem
+from reejudge.modules.submissions.models.submission_model import Submission
+
+
+def _to_contest_dto(contest: Contest) -> ContestDTO:
+    entries = sorted(
+        contest.contest_problems.all(),
+        key=lambda item: (item.sort_order, item.alias, item.id),
+    )
+    problems = tuple(
+        ContestProblemItemDTO(
+            problem_id=entry.problem_id,
+            alias=entry.alias,
+            sort_order=entry.sort_order,
+            max_score=float(entry.problem.max_score),
+        )
+        for entry in entries
+    )
+    return ContestDTO(
+        id=contest.id,
+        course_id=contest.course_id,
+        title=contest.title,
+        style=contest.style,
+        start_time=contest.start_time,
+        end_time=contest.end_time,
+        freeze_time=contest.freeze_time,
+        wrong_submission_penalty_minutes=contest.wrong_submission_penalty_minutes,
+        is_active=contest.is_active,
+        created_at=contest.created_at,
+        problems=problems,
+    )
+
+
+class ContestRepository:
+    def get_by_id(self, contest_id: int) -> ContestDTO | None:
+        contest = Contest.objects.with_problems().filter(id=contest_id).first()
+        return _to_contest_dto(contest) if contest is not None else None
+
+    def list_for_course(self, course_id: str) -> list[ContestDTO]:
+        qs = Contest.objects.for_course(course_id).with_problems().order_by("-start_time", "-id")
+        return [_to_contest_dto(item) for item in qs]
+
+    def create_contest(self, dto: CreateContestInputDTO) -> ContestDTO:
+        with transaction.atomic():
+            contest = Contest.objects.create(
+                course_id=dto.course_id,
+                title=dto.title,
+                style=dto.style,
+                start_time=dto.start_time,
+                end_time=dto.end_time,
+                freeze_time=dto.freeze_time,
+                wrong_submission_penalty_minutes=dto.wrong_submission_penalty_minutes,
+                is_active=dto.is_active,
+            )
+            _replace_problem_links(contest.id, dto.problems)
+        reloaded = Contest.objects.with_problems().get(id=contest.id)
+        return _to_contest_dto(reloaded)
+
+    def update_contest(self, contest_id: int, dto: UpdateContestInputDTO) -> ContestDTO | None:
+        with transaction.atomic():
+            contest = Contest.objects.select_for_update().filter(id=contest_id).first()
+            if contest is None:
+                return None
+
+            changed_fields: list[str] = []
+            for field_name in (
+                "title",
+                "style",
+                "start_time",
+                "end_time",
+                "freeze_time",
+                "wrong_submission_penalty_minutes",
+                "is_active",
+            ):
+                val = getattr(dto, field_name)
+                if is_set(val):
+                    setattr(contest, field_name, val)
+                    changed_fields.append(field_name)
+
+            if changed_fields:
+                contest.save(update_fields=changed_fields)
+            if is_set(dto.problems):
+                _replace_problem_links(contest.id, dto.problems)
+
+        reloaded = Contest.objects.with_problems().get(id=contest_id)
+        return _to_contest_dto(reloaded)
+
+    def list_contest_submissions_for_leaderboard(
+        self,
+        contest: ContestDTO,
+        *,
+        before_time: datetime | None = None,
+    ) -> list[ContestSubmissionRowDTO]:
+        problem_ids = [p.problem_id for p in contest.problems]
+        if not problem_ids:
+            return []
+
+        qs = (
+            Submission.objects.for_course(contest.course_id)
+            .official_on_time()
+            .with_latest_run()
+            .filter(
+                problem_id__in=problem_ids,
+                submitted_at__gte=contest.start_time,
+                submitted_at__lte=contest.end_time,
+            )
+        )
+        if before_time is not None:
+            qs = qs.filter(submitted_at__lt=before_time)
+        qs = qs.order_by("submitted_at", "id")
+
+        rows: list[ContestSubmissionRowDTO] = []
+        for sub in qs:
+            run = sub.latest_grading_run
+            if run is None:
+                continue
+            rows.append(
+                ContestSubmissionRowDTO(
+                    submission_id=sub.id,
+                    problem_id=sub.problem_id,
+                    user_id=sub.user_id,
+                    submitted_at=sub.submitted_at,
+                    status=run.status,
+                    verdict=run.verdict,
+                    raw_score=run.raw_score,
+                )
+            )
+        return rows
+
+
+class ContestDeadlineResolver:
+    """Implements ContestDeadlineResolverPort and ContestLookupPort via oj_contest_problem."""
+
+    def get_active_contest_end_time(self, problem_id: int) -> datetime | None:
+        entry = (
+            ContestProblem.objects.for_problem(problem_id)
+            .filter(contest__is_active=True)
+            .order_by("contest__end_time")
+            .first()
+        )
+        return entry.contest.end_time if entry is not None else None
+
+    def list_contest_ids_for_problem(self, problem_id: int) -> list[int]:
+        return list(
+            ContestProblem.objects.for_problem(problem_id)
+            .filter(contest__is_active=True)
+            .values_list("contest_id", flat=True)
+            .distinct()
+        )
+
+
+def _replace_problem_links(
+    contest_id: int,
+    entries: tuple[ContestProblemEntryInputDTO, ...],
+) -> None:
+    ContestProblem.objects.filter(contest_id=contest_id).delete()
+    if not entries:
+        return
+    ContestProblem.objects.bulk_create(
+        [
+            ContestProblem(
+                contest_id=contest_id,
+                problem_id=entry.problem_id,
+                alias=entry.alias.strip(),
+                sort_order=entry.sort_order,
+            )
+            for entry in entries
+        ]
+    )

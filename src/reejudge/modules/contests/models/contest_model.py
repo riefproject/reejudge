@@ -4,6 +4,7 @@ from django.db import models
 
 from reejudge.core.enums import ScoringStyle
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.contests.builders.contest_builder import ContestQuerySet
 
 
 class Contest(models.Model):
@@ -20,6 +21,8 @@ class Contest(models.Model):
     wrong_submission_penalty_minutes = models.IntegerField(default=20)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=utc_now)
+
+    objects = ContestQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

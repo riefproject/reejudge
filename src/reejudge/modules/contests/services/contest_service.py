@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+from reejudge.core.broker_client import RedisStreamsBrokerClient
+from reejudge.core.constants import DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS
+from reejudge.core.enums import ScoreboardView, ScoringStyle
+from reejudge.core.errors.exceptions import InvalidPayloadError, ResourceNotFoundError
+from reejudge.core.helpers.time_helper import utc_now
+from reejudge.core.interfaces.broker_interface import ScoreboardCachePort
+from reejudge.core.types import is_set
+from reejudge.modules.contests.dtos.contest_dto import (
+    ContestDTO,
+    ContestProblemEntryInputDTO,
+    CreateContestInputDTO,
+    LeaderboardDTO,
+    UpdateContestInputDTO,
+)
+from reejudge.modules.contests.helpers.leaderboard_helper import (
+    compute_leaderboard,
+    leaderboard_from_cache_dict,
+    resolve_scoreboard_view,
+)
+from reejudge.modules.contests.repositories.contest_repository import ContestRepository
+from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
+from reejudge.modules.problems.repositories.problem_config_repository import (
+    ProblemConfigRepository,
+)
+
+logger = logging.getLogger(__name__)
+_VALID_STYLES = frozenset({ScoringStyle.ICPC.value, ScoringStyle.IOI.value})
+
+
+class ContestService:
+    def __init__(
+        self,
+        *,
+        contest_repo: ContestRepository | None = None,
+        problem_repo: ProblemConfigRepositoryPort | None = None,
+        scoreboard_cache: ScoreboardCachePort | None = None,
+    ) -> None:
+        self._contest_repo = contest_repo or ContestRepository()
+        self._problem_repo: ProblemConfigRepositoryPort = (
+            problem_repo if problem_repo is not None else ProblemConfigRepository()
+        )
+        self._scoreboard_cache = scoreboard_cache
+
+    def list_course_contests(self, course_id: str) -> list[ContestDTO]:
+        return self._contest_repo.list_for_course(course_id)
+
+    def get_contest(self, contest_id: int) -> ContestDTO:
+        contest = self._contest_repo.get_by_id(contest_id)
+        if contest is None:
+            raise ResourceNotFoundError(
+                "Contest not found.",
+                details={"contest_id": contest_id},
+            )
+        return contest
+
+    def resolve_course_id(self, contest_id: int) -> str:
+        contest = self._contest_repo.get_by_id(contest_id)
+        return contest.course_id if contest is not None else ""
+
+    def create_contest(self, dto: CreateContestInputDTO) -> ContestDTO:
+        _validate_contest_params(
+            style=dto.style,
+            start_time=dto.start_time,
+            end_time=dto.end_time,
+            freeze_time=dto.freeze_time,
+            penalty_minutes=dto.wrong_submission_penalty_minutes,
+        )
+        self._validate_contest_problems(dto.course_id, dto.problems)
+        created = self._contest_repo.create_contest(dto)
+        self._safe_invalidate_cache(created.id)
+        return created
+
+    def update_contest(self, contest_id: int, dto: UpdateContestInputDTO) -> ContestDTO:
+        current = self.get_contest(contest_id)
+        style = dto.style if is_set(dto.style) else current.style
+        start_time = dto.start_time if is_set(dto.start_time) else current.start_time
+        end_time = dto.end_time if is_set(dto.end_time) else current.end_time
+        freeze_time = dto.freeze_time if is_set(dto.freeze_time) else current.freeze_time
+        penalty = (
+            dto.wrong_submission_penalty_minutes
+            if is_set(dto.wrong_submission_penalty_minutes)
+            else current.wrong_submission_penalty_minutes
+        )
+        _validate_contest_params(
+            style=style,
+            start_time=start_time,
+            end_time=end_time,
+            freeze_time=freeze_time,
+            penalty_minutes=penalty,
+        )
+        if is_set(dto.problems):
+            self._validate_contest_problems(current.course_id, dto.problems)
+
+        updated = self._contest_repo.update_contest(contest_id, dto)
+        if updated is None:
+            raise ResourceNotFoundError(
+                "Contest not found.",
+                details={"contest_id": contest_id},
+            )
+        self._safe_invalidate_cache(updated.id)
+        return updated
+
+    def get_leaderboard(
+        self,
+        *,
+        course_id: str,
+        contest_id: int,
+        is_staff: bool,
+        now: datetime | None = None,
+    ) -> LeaderboardDTO:
+        contest = self.get_contest(contest_id)
+        if contest.course_id != course_id:
+            raise ResourceNotFoundError(
+                "Contest not found in this course.",
+                details={"course_id": course_id, "contest_id": contest_id},
+            )
+
+        current_time = now or utc_now()
+        view = resolve_scoreboard_view(
+            freeze_time=contest.freeze_time,
+            now=current_time,
+            is_staff=is_staff,
+        )
+
+        cache = self._resolve_cache()
+        cached_raw = cache.get_scoreboard(contest.id, view)
+        if cached_raw is not None:
+            return leaderboard_from_cache_dict(cached_raw)
+
+        before_time = contest.freeze_time if view == ScoreboardView.FROZEN else None
+        submissions = self._contest_repo.list_contest_submissions_for_leaderboard(
+            contest,
+            before_time=before_time,
+        )
+        leaderboard = compute_leaderboard(
+            contest=contest,
+            submissions=submissions,
+            view=view,
+            now=current_time,
+        )
+        cache.set_scoreboard(
+            contest.id,
+            view,
+            leaderboard.to_cache_dict(),
+            ttl_sec=DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
+        )
+        return leaderboard
+
+    def _validate_contest_problems(
+        self,
+        course_id: str,
+        entries: tuple[ContestProblemEntryInputDTO, ...],
+    ) -> None:
+        seen_ids: set[int] = set()
+        seen_aliases: set[str] = set()
+        for entry in entries:
+            alias = entry.alias.strip()
+            if not alias:
+                raise InvalidPayloadError("Contest problem alias must not be empty.")
+            if entry.problem_id in seen_ids:
+                raise InvalidPayloadError(
+                    "Duplicate problem_id in contest problem list.",
+                    details={"problem_id": entry.problem_id},
+                )
+            if alias in seen_aliases:
+                raise InvalidPayloadError(
+                    "Duplicate alias in contest problem list.",
+                    details={"alias": alias},
+                )
+            seen_ids.add(entry.problem_id)
+            seen_aliases.add(alias)
+
+            problem = self._problem_repo.get_by_id(entry.problem_id)
+            if problem is None or problem.course_id != course_id:
+                raise InvalidPayloadError(
+                    "Contest problem does not belong to this course.",
+                    details={"problem_id": entry.problem_id, "course_id": course_id},
+                )
+
+    def _resolve_cache(self) -> ScoreboardCachePort:
+        if self._scoreboard_cache is not None:
+            return self._scoreboard_cache
+        return RedisStreamsBrokerClient()
+
+    def _safe_invalidate_cache(self, contest_id: int) -> None:
+        try:
+            self._resolve_cache().invalidate_scoreboard(contest_id)
+        except Exception:
+            logger.warning("Failed invalidating scoreboard cache contest_id=%s", contest_id)
+
+
+def _validate_contest_params(
+    *,
+    style: str,
+    start_time: datetime,
+    end_time: datetime,
+    freeze_time: datetime | None,
+    penalty_minutes: int,
+) -> None:
+    if style not in _VALID_STYLES:
+        raise InvalidPayloadError(
+            "Contest style must be ICPC or IOI.",
+            details={"style": style},
+        )
+    if end_time <= start_time:
+        raise InvalidPayloadError("Contest end_time must be after start_time.")
+    if freeze_time is not None and not (start_time < freeze_time <= end_time):
+        raise InvalidPayloadError("Contest freeze_time must lie between start_time and end_time.")
+    if penalty_minutes < 0:
+        raise InvalidPayloadError("wrong_submission_penalty_minutes must be >= 0.")

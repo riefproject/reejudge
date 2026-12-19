@@ -7,8 +7,9 @@ from django.db import connection
 from reejudge.core.constants import (
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
     DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
+    DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
 )
-from reejudge.core.enums import JobPriority
+from reejudge.core.enums import JobPriority, ScoreboardView
 from reejudge.core.errors.exceptions import BrokerUnavailableError
 from reejudge.modules.grading.dtos import GradePublishPayloadDTO
 from reejudge.modules.grading.interfaces import InMemoryGradePublisher
@@ -24,6 +25,7 @@ class InMemoryStreamsBroker:
         self.released_slots: list[tuple[int, str]] = []
         self.cleared_status_keys: list[str] = []
         self.invalidated_contests: list[int] = []
+        self.scoreboard_cache: dict[tuple[int, str], dict[str, Any]] = {}
         self.results: list[tuple[str, dict[str, Any]]] = []
         self.unacked_results: list[tuple[str, dict[str, Any]]] = []
         self.acked_ids: list[str] = []
@@ -67,8 +69,24 @@ class InMemoryStreamsBroker:
         self.status_cache.pop(job_id, None)
         self.cleared_status_keys.append(job_id)
 
+    def get_scoreboard(self, contest_id: int, view: ScoreboardView) -> dict[str, Any] | None:
+        return self.scoreboard_cache.get((contest_id, view.value))
+
+    def set_scoreboard(
+        self,
+        contest_id: int,
+        view: ScoreboardView,
+        payload: dict[str, Any],
+        *,
+        ttl_sec: int = DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
+    ) -> None:
+        del ttl_sec
+        self.scoreboard_cache[(contest_id, view.value)] = dict(payload)
+
     def invalidate_scoreboard(self, contest_id: int) -> None:
         self.invalidated_contests.append(contest_id)
+        for view in (ScoreboardView.OFFICIAL.value, ScoreboardView.FROZEN.value):
+            self.scoreboard_cache.pop((contest_id, view), None)
 
     def push_result(self, payload: dict[str, Any], *, msg_id: str | None = None) -> str:
         if msg_id is None:

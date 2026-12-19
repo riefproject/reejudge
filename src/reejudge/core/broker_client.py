@@ -13,6 +13,7 @@ from reejudge.core.constants import (
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
     DEFAULT_REDIS_URL,
     DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
+    DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
     REDIS_CONSUMER_GROUP_LMS,
     REDIS_KEY_PENDING_PREFIX,
     REDIS_KEY_SCOREBOARD_PREFIX,
@@ -158,6 +159,32 @@ class RedisStreamsBrokerClient:
             self._client.delete(self.status_cache_key(job_id))
         except RedisError as exc:
             raise BrokerUnavailableError("Failed to clear running status cache.") from exc
+
+    def get_scoreboard(self, contest_id: int, view: ScoreboardView) -> dict[str, Any] | None:
+        key = f"{REDIS_KEY_SCOREBOARD_PREFIX}{contest_id}:{view.value}"
+        try:
+            raw = self._client.get(key)
+        except RedisError:
+            return None
+        if raw is None:
+            return None
+        decoded = json.loads(str(raw))
+        return decoded if isinstance(decoded, dict) else None
+
+    def set_scoreboard(
+        self,
+        contest_id: int,
+        view: ScoreboardView,
+        payload: dict[str, Any],
+        *,
+        ttl_sec: int = DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
+    ) -> None:
+        key = f"{REDIS_KEY_SCOREBOARD_PREFIX}{contest_id}:{view.value}"
+        serialized = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+        try:
+            self._client.set(key, serialized, ex=ttl_sec)
+        except RedisError:
+            return
 
     def invalidate_scoreboard(self, contest_id: int) -> None:
         official_key = f"{REDIS_KEY_SCOREBOARD_PREFIX}{contest_id}:{ScoreboardView.OFFICIAL.value}"

@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+
+class ContestProblemItemResponseSerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField()
+    alias = serializers.CharField()
+    sort_order = serializers.IntegerField()
+    max_score = serializers.FloatField()
+
+
+class ContestResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    course_id = serializers.CharField()
+    title = serializers.CharField()
+    style = serializers.CharField()
+    start_time = serializers.DateTimeField()
+    end_time = serializers.DateTimeField()
+    freeze_time = serializers.DateTimeField(allow_null=True)
+    wrong_submission_penalty_minutes = serializers.IntegerField()
+    is_active = serializers.BooleanField()
+    created_at = serializers.DateTimeField()
+    problems = ContestProblemItemResponseSerializer(many=True)
+
+
+class ContestListResponseSerializer(serializers.Serializer):
+    results = ContestResponseSerializer(many=True)
+
+
+class LeaderboardProblemCellResponseSerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField()
+    alias = serializers.CharField()
+    verdict = serializers.CharField(allow_null=True)
+    score = serializers.FloatField()
+    is_accepted = serializers.BooleanField()
+    wrong_attempts_before_ac = serializers.IntegerField()
+    accepted_penalty_minutes = serializers.IntegerField(allow_null=True)
+
+
+class LeaderboardRowResponseSerializer(serializers.Serializer):
+    rank = serializers.IntegerField()
+    user_id = serializers.IntegerField()
+    total_accepted = serializers.IntegerField()
+    total_penalty = serializers.IntegerField()
+    total_score = serializers.FloatField()
+    last_accepted_at = serializers.DateTimeField(allow_null=True)
+    last_affecting_at = serializers.DateTimeField(allow_null=True)
+    problem_cells = LeaderboardProblemCellResponseSerializer(many=True)
+
+
+class LeaderboardResponseSerializer(serializers.Serializer):
+    contest_id = serializers.IntegerField()
+    course_id = serializers.CharField()
+    title = serializers.CharField()
+    style = serializers.CharField()
+    view = serializers.CharField()
+    is_frozen = serializers.BooleanField()
+    generated_at = serializers.DateTimeField()
+    problems = ContestProblemItemResponseSerializer(many=True)
+    rows = LeaderboardRowResponseSerializer(many=True)

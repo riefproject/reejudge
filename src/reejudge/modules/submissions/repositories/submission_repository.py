@@ -189,6 +189,21 @@ class SubmissionRepository:
         )
         return [_to_record_dto(item) for item in qs]
 
+    def list_for_course_user(
+        self,
+        course_id: str,
+        user_id: int,
+        *,
+        problem_id: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[SubmissionRecordDTO]:
+        qs = Submission.objects.for_course(course_id).filter(user_id=user_id).with_latest_run()
+        if problem_id is not None:
+            qs = qs.filter(problem_id=problem_id)
+        qs = qs.order_by("-submitted_at", "-id")[offset : offset + limit]
+        return [_to_record_dto(item) for item in qs]
+
     def list_for_course_admin(
         self,
         course_id: str,
