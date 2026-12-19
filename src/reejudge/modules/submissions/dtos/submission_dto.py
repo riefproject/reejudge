@@ -106,6 +106,18 @@ class CustomRunStatusDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingCustomRunRecordDTO:
+    custom_run_id: int
+    job_id: str
+    problem_id: int
+    user_id: int
+    language: str
+    source_code: str
+    custom_input: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class SubmissionHistoryItemDTO:
     submission_id: int
     problem_id: int

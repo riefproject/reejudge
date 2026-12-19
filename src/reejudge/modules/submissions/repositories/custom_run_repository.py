@@ -4,10 +4,11 @@ from datetime import datetime
 
 from django.db import transaction
 
-from reejudge.core.enums import GradingStatus
+from reejudge.core.enums import GradingStatus, Verdict
 from reejudge.modules.submissions.dtos.submission_dto import (
     CustomRunOutputDTO,
     CustomRunStatusDTO,
+    PendingCustomRunRecordDTO,
 )
 from reejudge.modules.submissions.models.custom_run_model import CustomRun
 
@@ -122,3 +123,35 @@ class CustomRunRepository:
     def delete_older_than(self, cutoff_dt: datetime) -> int:
         deleted_count, _ = CustomRun.objects.older_than(cutoff_dt).delete()
         return int(deleted_count)
+
+    def find_stale_pending_enqueue(
+        self,
+        cutoff_dt: datetime,
+        *,
+        limit: int = 100,
+    ) -> list[PendingCustomRunRecordDTO]:
+        qs = CustomRun.objects.pending_enqueue_stale(cutoff_dt).order_by("created_at", "id")[:limit]
+        return [
+            PendingCustomRunRecordDTO(
+                custom_run_id=run.id,
+                job_id=run.job_id,
+                problem_id=run.problem_id,
+                user_id=run.user_id,
+                language=run.language,
+                source_code=run.source_code,
+                custom_input=run.custom_input,
+                created_at=run.created_at,
+            )
+            for run in qs
+        ]
+
+    def mark_system_error_if_pending(self, custom_run_id: int) -> int:
+        return int(
+            CustomRun.objects.filter(
+                id=custom_run_id,
+                status=GradingStatus.PENDING_ENQUEUE.value,
+            ).update(
+                status=GradingStatus.SYSTEM_ERROR.value,
+                verdict=Verdict.SE.value,
+            )
+        )

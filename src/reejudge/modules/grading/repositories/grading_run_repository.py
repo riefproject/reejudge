@@ -3,7 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from reejudge.core.enums import GradingStatus
+from reejudge.core.enums import GradeSyncStatus, GradingStatus, Verdict
+from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.grading.dtos.grading_result_dto import (
     GradingRunRecordDTO,
     OfficialSubmissionRunDTO,
@@ -98,6 +99,19 @@ class GradingRunRepository:
             ).update(
                 status=GradingStatus.QUEUED.value,
                 broker_msg_id=broker_msg_id,
+            )
+        )
+
+    def mark_system_error_if_pending(self, run_id: int) -> int:
+        return int(
+            GradingRun.objects.filter(
+                id=run_id,
+                status=GradingStatus.PENDING_ENQUEUE.value,
+            ).update(
+                status=GradingStatus.SYSTEM_ERROR.value,
+                verdict=Verdict.SE.value,
+                grade_sync_status=GradeSyncStatus.NA.value,
+                graded_at=utc_now(),
             )
         )
 

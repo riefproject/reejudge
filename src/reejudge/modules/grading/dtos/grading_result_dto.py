@@ -250,6 +250,13 @@ class ProcessResultDTO:
     grade_synced: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ReconcileStatsDTO:
+    requeued_count: int = 0
+    synced_count: int = 0
+    failed_count: int = 0
+
+
 def _opt_int(val: int | float | str | None) -> int | None:
     return int(val) if val is not None else None
 

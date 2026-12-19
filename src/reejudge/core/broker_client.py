@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 import redis
 from django.conf import settings
-from redis.exceptions import NoScriptError, RedisError
+from redis.exceptions import NoScriptError, RedisError, ResponseError
 
 from reejudge.core.constants import (
     DEFAULT_BROKER_TIMEOUT_SECONDS,
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
     DEFAULT_REDIS_URL,
+    DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
+    REDIS_CONSUMER_GROUP_LMS,
     REDIS_KEY_PENDING_PREFIX,
     REDIS_KEY_SCOREBOARD_PREFIX,
     REDIS_KEY_STATUS_CACHE_PREFIX,
@@ -19,6 +22,7 @@ from reejudge.core.constants import (
     REDIS_STREAM_JOBS_NORMAL,
     REDIS_STREAM_MAXLEN,
     REDIS_STREAM_PAYLOAD_FIELD,
+    REDIS_STREAM_RESULTS,
 )
 from reejudge.core.enums import JobPriority, ScoreboardView
 from reejudge.core.errors.exceptions import BrokerUnavailableError
@@ -162,3 +166,86 @@ class RedisStreamsBrokerClient:
             self._client.delete(official_key, frozen_key)
         except RedisError as exc:
             raise BrokerUnavailableError("Failed to invalidate contest scoreboard cache.") from exc
+
+    def ensure_results_group(self) -> None:
+        try:
+            self._client.xgroup_create(
+                name=REDIS_STREAM_RESULTS,
+                groupname=REDIS_CONSUMER_GROUP_LMS,
+                id="0",
+                mkstream=True,
+            )
+        except ResponseError as exc:
+            if "BUSYGROUP" not in str(exc):
+                raise BrokerUnavailableError("Failed to create results consumer group.") from exc
+        except RedisError as exc:
+            raise BrokerUnavailableError("Failed to create results consumer group.") from exc
+
+    def read_results_batch(
+        self,
+        consumer_id: str,
+        *,
+        count: int = 10,
+        block_ms: int = 2_000,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        try:
+            response = self._client.xreadgroup(
+                groupname=REDIS_CONSUMER_GROUP_LMS,
+                consumername=consumer_id,
+                streams={REDIS_STREAM_RESULTS: ">"},
+                count=count,
+                block=block_ms,
+            )
+        except RedisError as exc:
+            raise BrokerUnavailableError("Failed to read grading results stream.") from exc
+        if not response:
+            return []
+        parsed: list[tuple[str, dict[str, Any]]] = []
+        for _stream_name, entries in response:
+            parsed.extend(_parse_stream_payloads(entries))
+        return parsed
+
+    def ack_result(self, msg_id: str) -> None:
+        try:
+            self._client.xack(REDIS_STREAM_RESULTS, REDIS_CONSUMER_GROUP_LMS, msg_id)
+        except RedisError as exc:
+            raise BrokerUnavailableError("Failed to acknowledge grading result message.") from exc
+
+    def autoclaim_stale_results(
+        self,
+        consumer_id: str,
+        *,
+        min_idle_ms: int = DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
+        count: int = 10,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        try:
+            result = self._client.xautoclaim(
+                name=REDIS_STREAM_RESULTS,
+                groupname=REDIS_CONSUMER_GROUP_LMS,
+                consumername=consumer_id,
+                min_idle_time=min_idle_ms,
+                start_id="0-0",
+                count=count,
+            )
+        except RedisError as exc:
+            raise BrokerUnavailableError("Failed to autoclaim stale grading results.") from exc
+        if not result or len(result) < 2:
+            return []
+        return _parse_stream_payloads(result[1])
+
+
+def _parse_stream_payloads(entries: Iterable[Any]) -> list[tuple[str, dict[str, Any]]]:
+    parsed: list[tuple[str, dict[str, Any]]] = []
+    for entry in entries:
+        if not entry or len(entry) < 2:
+            continue
+        msg_id, fields = entry[0], entry[1]
+        if not isinstance(fields, dict):
+            continue
+        raw_payload = fields.get(REDIS_STREAM_PAYLOAD_FIELD)
+        if raw_payload is None:
+            continue
+        decoded = json.loads(str(raw_payload))
+        if isinstance(decoded, dict):
+            parsed.append((str(msg_id), decoded))
+    return parsed
