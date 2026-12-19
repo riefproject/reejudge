@@ -66,7 +66,7 @@ pub struct SandboxRunOutput {
     pub stderr_truncated: String,
 }
 
-pub trait Sandbox: Send {
+pub trait Sandbox: Send + Sync {
     fn box_id(&self) -> u32;
     fn work_dir(&self) -> &Path;
     fn write_file(&self, rel_name: &str, content: &[u8]) -> Result<PathBuf, WorkerError>;
