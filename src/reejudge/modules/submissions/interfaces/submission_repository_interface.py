@@ -67,6 +67,9 @@ class SubmissionRepositoryPort(Protocol):
         *,
         problem_id: int | None = None,
         user_id: int | None = None,
+        status: str | None = None,
+        verdict: str | None = None,
+        include_source: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> list[SubmissionRecordDTO]: ...

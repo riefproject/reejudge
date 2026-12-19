@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from reejudge.core.enums import GradingStatus
+from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
+from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.problems.helpers import (
+    mask_verdict_payload,
+    resolve_effective_deadline,
+    should_mask_correctness,
+)
+from reejudge.modules.problems.interfaces import (
+    ContestDeadlineResolverPort,
+    ProblemConfigRepositoryPort,
+)
+from reejudge.modules.problems.repositories import ProblemConfigRepository
+from reejudge.modules.submissions.dtos import (
+    AdminSubmissionFilterDTO,
+    SubmissionHistoryItemDTO,
+    SubmissionRecordDTO,
+)
+from reejudge.modules.submissions.interfaces import SubmissionRepositoryPort
+from reejudge.modules.submissions.repositories import SubmissionRepository
+
+
+def _to_history_item(
+    record: SubmissionRecordDTO,
+    *,
+    should_mask: bool,
+) -> SubmissionHistoryItemDTO:
+    masked = mask_verdict_payload(
+        verdict=record.verdict,
+        raw_score=record.raw_score,
+        details_json=record.details_json,
+        should_mask=should_mask,
+    )
+    return SubmissionHistoryItemDTO(
+        submission_id=record.submission_id,
+        problem_id=record.problem_id,
+        course_id=record.course_id,
+        user_id=record.user_id,
+        language=record.language,
+        status=record.status or GradingStatus.PENDING_ENQUEUE.value,
+        verdict=masked.verdict,
+        raw_score=masked.raw_score,
+        max_time_ms=None if masked.is_masked else record.max_time_ms,
+        max_memory_kb=None if masked.is_masked else record.max_memory_kb,
+        is_late=record.is_late,
+        is_staff_submission=record.is_staff_submission,
+        is_masked=masked.is_masked,
+        submitted_at=record.submitted_at,
+        graded_at=record.graded_at,
+        source_code=record.source_code,
+        details_json=masked.details_json,
+    )
+
+
+class SubmissionQueryService:
+    def __init__(
+        self,
+        problem_repo: ProblemConfigRepositoryPort | None = None,
+        submission_repo: SubmissionRepositoryPort | None = None,
+        contest_deadline_resolver: ContestDeadlineResolverPort | None = None,
+    ) -> None:
+        self._problem_repo: ProblemConfigRepositoryPort = (
+            problem_repo if problem_repo is not None else ProblemConfigRepository()
+        )
+        self._submission_repo: SubmissionRepositoryPort = (
+            submission_repo if submission_repo is not None else SubmissionRepository()
+        )
+        self._contest_deadline_resolver = contest_deadline_resolver
+
+    def list_problem_submissions_for_user(
+        self,
+        problem_id: int,
+        *,
+        user_id: int,
+        is_staff: bool,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[SubmissionHistoryItemDTO]:
+        problem = self._problem_repo.get_by_id(problem_id)
+        if problem is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": problem_id},
+            )
+        contest_end = (
+            self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
+            if self._contest_deadline_resolver is not None
+            else None
+        )
+        effective_deadline = resolve_effective_deadline(
+            contest_end_time=contest_end,
+            config_due_date=problem.due_date,
+        )
+        mask = should_mask_correctness(
+            show_correctness=problem.show_correctness,
+            due_date=effective_deadline,
+            now=utc_now(),
+            is_staff=is_staff,
+        )
+        records = self._submission_repo.list_for_problem_user(
+            problem_id,
+            user_id,
+            limit=limit,
+            offset=offset,
+        )
+        return [_to_history_item(item, should_mask=mask) for item in records]
+
+    def list_course_submissions_for_admin(
+        self,
+        course_id: str,
+        filters: AdminSubmissionFilterDTO | None = None,
+    ) -> list[SubmissionHistoryItemDTO]:
+        effective = filters if filters is not None else AdminSubmissionFilterDTO()
+        records = self._submission_repo.list_for_course_admin(
+            course_id,
+            problem_id=effective.problem_id,
+            user_id=effective.user_id,
+            status=effective.status,
+            verdict=effective.verdict,
+            include_source=effective.include_source,
+            limit=effective.limit,
+            offset=effective.offset,
+        )
+        return [_to_history_item(item, should_mask=False) for item in records]
+
+    def get_submission_detail(
+        self,
+        submission_id: int,
+        *,
+        actor_user_id: int,
+        is_staff: bool,
+    ) -> SubmissionHistoryItemDTO:
+        record = self._submission_repo.get_submission_with_latest_run(
+            submission_id,
+            include_source=True,
+        )
+        if record is None:
+            raise ResourceNotFoundError(
+                "Submission not found.",
+                details={"submission_id": submission_id},
+            )
+        if not is_staff and record.user_id != actor_user_id:
+            raise PermissionDeniedError(
+                "You do not have permission to view this submission.",
+                details={"submission_id": submission_id},
+            )
+        problem = self._problem_repo.get_by_id(record.problem_id)
+        if problem is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": record.problem_id},
+            )
+        mask = should_mask_correctness(
+            show_correctness=problem.show_correctness,
+            due_date=problem.due_date,
+            now=utc_now(),
+            is_staff=is_staff,
+        )
+        return _to_history_item(record, should_mask=mask)

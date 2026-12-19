@@ -136,6 +136,24 @@ class RejudgeResultDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class BulkRejudgeResultDTO:
+    problem_id: int
+    total_rejudged: int
+    grading_run_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AdminSubmissionFilterDTO:
+    problem_id: int | None = None
+    user_id: int | None = None
+    status: str | None = None
+    verdict: str | None = None
+    include_source: bool = False
+    limit: int = 50
+    offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class UserScoreSnapshotDTO:
     id: int
     problem_id: int

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from reejudge.modules.submissions.dtos.submission_dto import (
+    AdminSubmissionFilterDTO,
+    BulkRejudgeResultDTO,
     CustomRunInputDTO,
     CustomRunOutputDTO,
     CustomRunStatusDTO,
@@ -14,6 +16,8 @@ from reejudge.modules.submissions.dtos.submission_dto import (
 )
 
 __all__ = [
+    "AdminSubmissionFilterDTO",
+    "BulkRejudgeResultDTO",
     "CustomRunInputDTO",
     "CustomRunOutputDTO",
     "CustomRunStatusDTO",

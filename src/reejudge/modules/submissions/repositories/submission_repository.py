@@ -191,16 +191,25 @@ class SubmissionRepository:
         *,
         problem_id: int | None = None,
         user_id: int | None = None,
+        status: str | None = None,
+        verdict: str | None = None,
+        include_source: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> list[SubmissionRecordDTO]:
         qs = Submission.objects.for_course(course_id).with_latest_run()
+        if include_source:
+            qs = qs.with_source()
         if problem_id is not None:
             qs = qs.filter(problem_id=problem_id)
         if user_id is not None:
             qs = qs.filter(user_id=user_id)
+        if status is not None:
+            qs = qs.filter(latest_grading_run__status=status)
+        if verdict is not None:
+            qs = qs.filter(latest_grading_run__verdict=verdict)
         qs = qs.order_by("-submitted_at", "-id")[offset : offset + limit]
-        return [_to_record_dto(item) for item in qs]
+        return [_to_record_dto(item, include_source=include_source) for item in qs]
 
     def list_ids_for_problem(self, problem_id: int) -> list[int]:
         return list(
