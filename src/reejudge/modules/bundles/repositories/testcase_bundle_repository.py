@@ -22,6 +22,10 @@ def _to_dto(instance: TestcaseBundle) -> BundleDTO:
 
 
 class TestcaseBundleRepository:
+    def get_by_id(self, bundle_id: int) -> BundleDTO | None:
+        instance = TestcaseBundle.objects.filter(id=bundle_id).first()
+        return _to_dto(instance) if instance is not None else None
+
     def get_by_problem_and_sha256(self, problem_id: int, sha256: str) -> BundleDTO | None:
         instance = TestcaseBundle.objects.by_problem_and_sha256(problem_id, sha256).first()
         return _to_dto(instance) if instance is not None else None
