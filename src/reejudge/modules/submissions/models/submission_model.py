@@ -4,6 +4,7 @@ from django.db import models
 
 from reejudge.core.enums import LanguageCode
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.submissions.builders.submission_builder import SubmissionQuerySet
 
 
 class Submission(models.Model):
@@ -28,6 +29,8 @@ class Submission(models.Model):
         related_name="+",
     )
     submitted_at = models.DateTimeField(default=utc_now)
+
+    objects = SubmissionQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

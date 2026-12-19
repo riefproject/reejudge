@@ -4,6 +4,7 @@ from django.db import models
 
 from reejudge.core.enums import GradingStatus, LanguageCode
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.submissions.builders.custom_run_builder import CustomRunQuerySet
 
 
 class CustomRun(models.Model):
@@ -33,6 +34,8 @@ class CustomRun(models.Model):
     stdout_text = models.TextField(default="", blank=True)
     stderr_text = models.TextField(default="", blank=True)
     created_at = models.DateTimeField(default=utc_now)
+
+    objects = CustomRunQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"
