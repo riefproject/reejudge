@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import TypeAlias
 
 from reejudge.modules.grading.dtos.grading_result_dto import GradePublishPayloadDTO
 
-type UserLoader = Callable[[int], object]
-type BlockLoader = Callable[[str, object], object]
-type ScoreSignalSender = Callable[..., object]
-type CompletionEmitter = Callable[[int, str, str], None]
+UserLoader: TypeAlias = Callable[[int], object]
+BlockLoader: TypeAlias = Callable[[str, object], object]
+ScoreSignalSender: TypeAlias = Callable[..., object]
+CompletionEmitter: TypeAlias = Callable[[int, str, str], None]
 
 
 def _default_load_user(user_id: int) -> object:

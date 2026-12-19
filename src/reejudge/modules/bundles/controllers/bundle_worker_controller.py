@@ -4,15 +4,15 @@ from django.http import FileResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.request import Request
-from rest_framework.views import APIView
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.permissions import IsAuthenticatedWorkerHMAC
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.bundles.controllers.samples import ERROR_INVALID_HMAC_EXAMPLE
 from reejudge.modules.bundles.services import BundleService
 
 
-class WorkerBundleDownloadController(APIView):
+class WorkerBundleDownloadController(ReejudgeAPIView):
     authentication_classes = []
     permission_classes = [IsAuthenticatedWorkerHMAC]
 

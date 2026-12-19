@@ -5,11 +5,11 @@ from rest_framework import status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from reejudge.core.enums import BundleVerificationStatus
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.permissions import IsCourseStaff
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.bundles.controllers.requests import (
     CopyFromProblemRequestSerializer,
     UploadBundleRequestSerializer,
@@ -28,7 +28,7 @@ from reejudge.modules.bundles.controllers.samples import (
 from reejudge.modules.bundles.services import BundleService
 
 
-class AdminBundleUploadController(APIView):
+class AdminBundleUploadController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
     parser_classes = [MultiPartParser]
 
@@ -86,7 +86,7 @@ class AdminBundleUploadController(APIView):
         return Response(response_serializer.data, status=http_status)
 
 
-class AdminProblemCopyFromController(APIView):
+class AdminProblemCopyFromController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(

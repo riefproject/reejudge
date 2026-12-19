@@ -4,9 +4,9 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.problems.controllers.requests import (
     UpdateProblemConfigRequestSerializer,
     UsageKeyQuerySerializer,
@@ -26,7 +26,7 @@ from reejudge.modules.problems.controllers.samples import (
 from reejudge.modules.problems.services import ProblemConfigService
 
 
-class ProblemByUsageKeyController(APIView):
+class ProblemByUsageKeyController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
 
     def __init__(
@@ -63,7 +63,7 @@ class ProblemByUsageKeyController(APIView):
         return Response(response_serializer.data, status=status.HTTP_200_OK)
 
 
-class AdminProblemConfigController(APIView):
+class AdminProblemConfigController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(

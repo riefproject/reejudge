@@ -4,7 +4,6 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.interfaces.access_interface import (
@@ -12,6 +11,7 @@ from reejudge.core.interfaces.access_interface import (
     OpenEdxOrDjangoAccessAdapter,
 )
 from reejudge.core.permissions import IsCourseStaff, IsEnrolledOrStaff
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.contests.controllers.requests import (
     CreateContestRequestSerializer,
     UpdateContestRequestSerializer,
@@ -28,7 +28,7 @@ from reejudge.modules.contests.controllers.samples import (
 from reejudge.modules.contests.services import ContestService
 
 
-class AdminCourseContestCreateController(APIView):
+class AdminCourseContestCreateController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
@@ -58,7 +58,7 @@ class AdminCourseContestCreateController(APIView):
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_201_CREATED)
 
 
-class AdminContestDetailController(APIView):
+class AdminContestDetailController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
@@ -104,7 +104,7 @@ class AdminContestDetailController(APIView):
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
 
 
-class CourseContestsListController(APIView):
+class CourseContestsListController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
 
     def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
@@ -133,7 +133,7 @@ class CourseContestsListController(APIView):
         )
 
 
-class ContestLeaderboardController(APIView):
+class ContestLeaderboardController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 

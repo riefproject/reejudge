@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Final, TypeGuard
+from typing import Final, TypeAlias, TypeGuard, TypeVar
+
+T = TypeVar("T")
 
 
 class _UnsetType(Enum):
@@ -9,9 +11,9 @@ class _UnsetType(Enum):
 
 
 UNSET: Final = _UnsetType.UNSET
-type UnsetType = _UnsetType
-type MaybeUnset[T] = T | _UnsetType
+UnsetType: TypeAlias = _UnsetType
+MaybeUnset: TypeAlias = T | _UnsetType
 
 
-def is_set[T](value: MaybeUnset[T]) -> TypeGuard[T]:
+def is_set(value: MaybeUnset[T]) -> TypeGuard[T]:
     return value is not UNSET

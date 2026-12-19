@@ -4,10 +4,10 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.permissions import IsCourseStaff
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.submissions.controllers.requests import AdminSubmissionsQuerySerializer
 from reejudge.modules.submissions.controllers.responses import (
     BulkRejudgeResponseSerializer,
@@ -22,7 +22,7 @@ from reejudge.modules.submissions.dtos import AdminSubmissionFilterDTO
 from reejudge.modules.submissions.services import RejudgeService, SubmissionQueryService
 
 
-class AdminCourseSubmissionsController(APIView):
+class AdminCourseSubmissionsController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(self, service: SubmissionQueryService | None = None, **kwargs: object) -> None:
@@ -65,7 +65,7 @@ class AdminCourseSubmissionsController(APIView):
         )
 
 
-class AdminSubmissionRejudgeController(APIView):
+class AdminSubmissionRejudgeController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(self, service: RejudgeService | None = None, **kwargs: object) -> None:
@@ -96,7 +96,7 @@ class AdminSubmissionRejudgeController(APIView):
         return Response(RejudgeResponseSerializer(result).data, status=status.HTTP_202_ACCEPTED)
 
 
-class AdminProblemRejudgeController(APIView):
+class AdminProblemRejudgeController(ReejudgeAPIView):
     permission_classes = [IsCourseStaff]
 
     def __init__(self, service: RejudgeService | None = None, **kwargs: object) -> None:

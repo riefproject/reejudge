@@ -4,7 +4,6 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.interfaces.access_interface import (
@@ -12,6 +11,7 @@ from reejudge.core.interfaces.access_interface import (
     OpenEdxOrDjangoAccessAdapter,
 )
 from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaff
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.submissions.controllers.requests import (
     CustomRunRequestSerializer,
     PaginationQuerySerializer,
@@ -47,7 +47,7 @@ def _is_actor_staff(request: Request, course_id: str, access_port: CourseAccessP
     return access_port.is_course_staff(request.user, course_id)
 
 
-class ProblemSubmissionsController(APIView):
+class ProblemSubmissionsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
@@ -142,7 +142,7 @@ class ProblemSubmissionsController(APIView):
         )
 
 
-class ProblemCustomRunsController(APIView):
+class ProblemCustomRunsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
@@ -187,7 +187,7 @@ class ProblemCustomRunsController(APIView):
         return Response(CustomRunResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
 
 
-class ProblemSamplesController(APIView):
+class ProblemSamplesController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
@@ -216,7 +216,7 @@ class ProblemSamplesController(APIView):
         )
 
 
-class SubmissionStatusController(APIView):
+class SubmissionStatusController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
@@ -245,7 +245,7 @@ class SubmissionStatusController(APIView):
         return Response(SubmissionStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)
 
 
-class CustomRunStatusController(APIView):
+class CustomRunStatusController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
@@ -274,7 +274,7 @@ class CustomRunStatusController(APIView):
         return Response(CustomRunStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)
 
 
-class CourseMySubmissionsController(APIView):
+class CourseMySubmissionsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 

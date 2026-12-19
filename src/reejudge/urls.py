@@ -5,14 +5,32 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from reejudge.core.constants import API_V1_PREFIX
 
+app_name = "reejudge"
+
 SCHEMA_URL_NAME = "reejudge-schema"
 DOCS_URL_NAME = "reejudge-swagger-ui"
 
+REEJUDGE_SPECTACULAR_SETTINGS: dict[str, object] = {
+    "TITLE": "Reejudge Online Judge API",
+    "DESCRIPTION": "External Online Judge plugin REST API for Open edX (release/ulmo.2).",
+    "VERSION": "1.0.0",
+    "ENUM_NAME_OVERRIDES": {
+        "ScoringStyleEnum": "reejudge.core.enums.ScoringStyle",
+    },
+}
+
 api_v1_patterns = [
-    path("schema/", SpectacularAPIView.as_view(), name=SCHEMA_URL_NAME),
+    path(
+        "schema/",
+        SpectacularAPIView.as_view(
+            urlconf="reejudge.urls",
+            custom_settings=REEJUDGE_SPECTACULAR_SETTINGS,
+        ),
+        name=SCHEMA_URL_NAME,
+    ),
     path(
         "docs/",
-        SpectacularSwaggerView.as_view(url_name=SCHEMA_URL_NAME),
+        SpectacularSwaggerView.as_view(url_name=f"{app_name}:{SCHEMA_URL_NAME}"),
         name=DOCS_URL_NAME,
     ),
     path("", include("reejudge.modules.problems.urls")),
