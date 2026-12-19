@@ -16,6 +16,7 @@ api_v1_patterns = [
         name=DOCS_URL_NAME,
     ),
     path("", include("reejudge.modules.problems.urls")),
+    path("", include("reejudge.modules.bundles.urls")),
 ]
 
 urlpatterns = [

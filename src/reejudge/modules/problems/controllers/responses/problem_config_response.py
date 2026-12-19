@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from reejudge.core.errors.error_response import (
+    ErrorDetailResponseSerializer,
+    ErrorEnvelopeResponseSerializer,
+)
 
-class ErrorDetailResponseSerializer(serializers.Serializer):
-    code = serializers.CharField()
-    message = serializers.CharField()
-    details = serializers.DictField(child=serializers.JSONField())
-
-
-class ErrorEnvelopeResponseSerializer(serializers.Serializer):
-    error = ErrorDetailResponseSerializer()
+__all__ = [
+    "ErrorDetailResponseSerializer",
+    "ErrorEnvelopeResponseSerializer",
+    "ProblemConfigResponseSerializer",
+    "ProblemSummaryResponseSerializer",
+]
 
 
 class ProblemSummaryResponseSerializer(serializers.Serializer):
