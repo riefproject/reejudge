@@ -11,6 +11,10 @@ class GradePublisherPort(Protocol):
     def emit_completion(self, user_id: int, course_id: str, usage_key: str) -> None: ...
 
 
+class ContestLookupPort(Protocol):
+    def list_contest_ids_for_problem(self, problem_id: int) -> list[int]: ...
+
+
 class InMemoryGradePublisher:
     def __init__(self) -> None:
         self.published_scores: list[GradePublishPayloadDTO] = []

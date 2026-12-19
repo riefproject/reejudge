@@ -149,6 +149,12 @@ class RedisStreamsBrokerClient:
             return None
         return str(value) if value is not None else None
 
+    def clear_running_status(self, job_id: str) -> None:
+        try:
+            self._client.delete(self.status_cache_key(job_id))
+        except RedisError as exc:
+            raise BrokerUnavailableError("Failed to clear running status cache.") from exc
+
     def invalidate_scoreboard(self, contest_id: int) -> None:
         official_key = f"{REDIS_KEY_SCOREBOARD_PREFIX}{contest_id}:{ScoreboardView.OFFICIAL.value}"
         frozen_key = f"{REDIS_KEY_SCOREBOARD_PREFIX}{contest_id}:{ScoreboardView.FROZEN.value}"

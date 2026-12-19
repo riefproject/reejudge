@@ -217,6 +217,39 @@ class UserProblemScoreRecordDTO:
     completion_emitted: bool
 
 
+@dataclass(frozen=True, slots=True)
+class GradeSyncPlanDTO:
+    grading_run_id: int
+    submission_id: int
+    problem_id: int
+    user_id: int
+    course_id: str
+    usage_key: str
+    effective_score: float
+    max_score: float
+    should_emit_completion: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Phase1SubmitOutcomeDTO:
+    should_ack: bool
+    was_duplicate: bool
+    sync_plan: GradeSyncPlanDTO | None
+    user_id: int | None = None
+    problem_id: int | None = None
+    should_release_pending: bool = False
+    should_cleanup_redis: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessResultDTO:
+    should_ack: bool
+    job_kind: str
+    job_id: str
+    was_duplicate: bool = False
+    grade_synced: bool = False
+
+
 def _opt_int(val: int | float | str | None) -> int | None:
     return int(val) if val is not None else None
 
