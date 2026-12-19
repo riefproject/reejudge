@@ -21,11 +21,25 @@ PY
 read -r -a PCH_FLAGS <<< "$PCH_FLAGS_STR"
 
 HEADER_PATH="$(
-    printf '#include <%s>\n' "$PCH_HEADER" \
-    | "$COMPILER" -E -x c++ - "${PCH_FLAGS[@]}" \
-    | grep -oE '"/[^"]+'"$PCH_HEADER"'"' \
-    | head -n 1 \
-    | tr -d '"'
+    python3 - "$COMPILER" "$PCH_HEADER" "${PCH_FLAGS[@]}" <<'PY'
+import re
+import subprocess
+import sys
+
+compiler, header, *flags = sys.argv[1:]
+proc = subprocess.run(
+    [compiler, "-E", "-x", "c++", "-", *flags],
+    input=f"#include <{header}>\n",
+    text=True,
+    capture_output=True,
+    check=True,
+)
+pattern = re.compile(r'"(/[^"]*' + re.escape(header) + r')"')
+match = pattern.search(proc.stdout)
+if not match:
+    sys.exit(1)
+print(match.group(1))
+PY
 )"
 
 if [ -z "$HEADER_PATH" ] || [ ! -f "$HEADER_PATH" ]; then
