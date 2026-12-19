@@ -91,3 +91,33 @@ def test_bundles_controllers_do_not_bypass_services() -> None:
             "reejudge.modules.bundles.repositories",
         ),
     )
+
+
+def test_submissions_does_not_import_contests() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "submissions",
+        ("reejudge.modules.contests",),
+    )
+
+
+def test_submissions_services_do_not_bypass_repositories() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "submissions" / "services",
+        (
+            "reejudge.modules.submissions.models",
+            "reejudge.modules.submissions.builders",
+            "reejudge.modules.problems.models",
+            "reejudge.modules.bundles.models",
+        ),
+    )
+
+
+def test_submissions_controllers_do_not_bypass_services() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "submissions" / "controllers",
+        (
+            "reejudge.modules.submissions.models",
+            "reejudge.modules.submissions.builders",
+            "reejudge.modules.submissions.repositories",
+        ),
+    )
