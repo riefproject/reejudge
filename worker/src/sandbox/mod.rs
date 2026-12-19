@@ -1,6 +1,7 @@
 pub mod fake;
 pub mod isolate;
 
+use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -69,10 +70,39 @@ pub struct SandboxRunOutput {
 pub trait Sandbox: Send + Sync {
     fn box_id(&self) -> u32;
     fn work_dir(&self) -> &Path;
-    fn write_file(&self, rel_name: &str, content: &[u8]) -> Result<PathBuf, WorkerError>;
-    fn read_file(&self, rel_name: &str) -> Result<Vec<u8>, WorkerError>;
-    fn set_executable_readonly(&self, rel_name: &str) -> Result<(), WorkerError>;
-    fn remove_all_files_except(&self, keep: &[&str]) -> Result<(), WorkerError>;
+
+    fn write_file(&self, rel_name: &str, content: &[u8]) -> Result<PathBuf, WorkerError> {
+        let rel = validate_relative_name(rel_name)?;
+        let full = self.work_dir().join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&full, content)?;
+        Ok(full)
+    }
+
+    fn read_file(&self, rel_name: &str) -> Result<Vec<u8>, WorkerError> {
+        let rel = validate_relative_name(rel_name)?;
+        Ok(fs::read(self.work_dir().join(rel))?)
+    }
+
+    fn set_executable_readonly(&self, rel_name: &str) -> Result<(), WorkerError> {
+        let rel = validate_relative_name(rel_name)?;
+        let full = self.work_dir().join(rel);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&full)?.permissions();
+            perms.set_mode(0o555);
+            fs::set_permissions(&full, perms)?;
+        }
+        Ok(())
+    }
+
+    fn remove_all_files_except(&self, keep: &[&str]) -> Result<(), WorkerError> {
+        remove_files_except_in_dir(self.work_dir(), keep)
+    }
+
     fn run<'a>(
         &'a self,
         spec: &'a SandboxRunSpec,
@@ -210,6 +240,23 @@ pub(crate) fn validate_relative_name(rel_name: &str) -> Result<&Path, WorkerErro
         )));
     }
     Ok(path)
+}
+
+pub(crate) fn read_optional_box_file(
+    work_dir: &Path,
+    rel_file: Option<&str>,
+) -> Result<Vec<u8>, WorkerError> {
+    match rel_file {
+        Some(rel) => {
+            let path = work_dir.join(validate_relative_name(rel)?);
+            if path.exists() {
+                Ok(fs::read(path)?)
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        None => Ok(Vec::new()),
+    }
 }
 
 pub(crate) fn remove_files_except_in_dir(dir: &Path, keep: &[&str]) -> Result<(), WorkerError> {

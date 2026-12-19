@@ -7,10 +7,9 @@ use uuid::Uuid;
 
 use crate::error::WorkerError;
 use crate::sandbox::{
-    map_meta_to_execution_result, map_meta_to_verdict, parse_isolate_meta,
-    remove_files_except_in_dir, truncate_utf8_bytes, validate_relative_name, BoxFuture, Sandbox,
-    SandboxFactory, SandboxRunOutput, SandboxRunSpec, DEFAULT_OUTPUT_TRUNCATE_BYTES,
-    EXTRA_TIME_GRACE_SECS,
+    map_meta_to_execution_result, map_meta_to_verdict, parse_isolate_meta, read_optional_box_file,
+    truncate_utf8_bytes, BoxFuture, Sandbox, SandboxFactory, SandboxRunOutput, SandboxRunSpec,
+    DEFAULT_OUTPUT_TRUNCATE_BYTES, EXTRA_TIME_GRACE_SECS,
 };
 
 pub const DEFAULT_ISOLATE_BIN: &str = "isolate";
@@ -122,8 +121,8 @@ impl IsolateSandbox {
         let execution = map_meta_to_execution_result(&meta, spec.memory_limit_kb);
         let verdict_override = map_meta_to_verdict(&meta, spec.memory_limit_kb);
 
-        let stdout_bytes = read_box_output(&self.work_dir, spec.stdout_file.as_deref())?;
-        let stderr_bytes = read_box_output(&self.work_dir, spec.stderr_file.as_deref())?;
+        let stdout_bytes = read_optional_box_file(&self.work_dir, spec.stdout_file.as_deref())?;
+        let stderr_bytes = read_optional_box_file(&self.work_dir, spec.stderr_file.as_deref())?;
 
         Ok(SandboxRunOutput {
             execution,
@@ -148,38 +147,6 @@ impl Sandbox for IsolateSandbox {
 
     fn work_dir(&self) -> &Path {
         &self.work_dir
-    }
-
-    fn write_file(&self, rel_name: &str, content: &[u8]) -> Result<PathBuf, WorkerError> {
-        let rel = validate_relative_name(rel_name)?;
-        let full = self.work_dir.join(rel);
-        if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&full, content)?;
-        Ok(full)
-    }
-
-    fn read_file(&self, rel_name: &str) -> Result<Vec<u8>, WorkerError> {
-        let rel = validate_relative_name(rel_name)?;
-        Ok(fs::read(self.work_dir.join(rel))?)
-    }
-
-    fn set_executable_readonly(&self, rel_name: &str) -> Result<(), WorkerError> {
-        let rel = validate_relative_name(rel_name)?;
-        let full = self.work_dir.join(rel);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&full)?.permissions();
-            perms.set_mode(0o555);
-            fs::set_permissions(&full, perms)?;
-        }
-        Ok(())
-    }
-
-    fn remove_all_files_except(&self, keep: &[&str]) -> Result<(), WorkerError> {
-        remove_files_except_in_dir(&self.work_dir, keep)
     }
 
     fn run<'a>(
@@ -253,18 +220,4 @@ fn run_isolate_cleanup(
         .args(["--cg", &format!("--box-id={box_id}"), "--cleanup"])
         .output()
         .map_err(|err| WorkerError::Sandbox(format!("failed to invoke isolate --cleanup: {err}")))
-}
-
-fn read_box_output(work_dir: &Path, rel_file: Option<&str>) -> Result<Vec<u8>, WorkerError> {
-    match rel_file {
-        Some(rel) => {
-            let path = work_dir.join(validate_relative_name(rel)?);
-            if path.exists() {
-                Ok(fs::read(path)?)
-            } else {
-                Ok(Vec::new())
-            }
-        }
-        None => Ok(Vec::new()),
-    }
 }

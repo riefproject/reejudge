@@ -1,3 +1,4 @@
+mod parser;
 pub mod redis_streams;
 
 use crate::contracts::{GradingJobMessage, GradingResultMessage};

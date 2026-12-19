@@ -1,8 +1,11 @@
 use redis::aio::MultiplexedConnection;
 use redis::{Client, Value};
 
-use crate::contracts::{GradingJobMessage, GradingResultMessage};
+use crate::contracts::GradingResultMessage;
 use crate::error::WorkerError;
+use crate::queue::parser::{
+    parse_xautoclaim_entries, parse_xpending_delivery_count, parse_xreadgroup_first,
+};
 use crate::queue::{
     QueueClient, QueuedJob, CONSUMER_GROUP_WORKERS, PAYLOAD_FIELD, PRIORITY_STREAMS,
     RUNNING_MARKER, STATUS_CACHE_PREFIX, STATUS_CACHE_TTL_SECS, STREAM_DLQ, STREAM_MAXLEN,
@@ -129,21 +132,8 @@ impl RedisStreamsQueueClient {
         result: &GradingResultMessage,
     ) -> Result<(), WorkerError> {
         let mut conn = self.connect().await?;
-        let serialized = serde_json::to_string(result)?;
-
-        // Always persist result to oj:results BEFORE acknowledging the source job.
-        let _: String = redis::cmd("XADD")
-            .arg(STREAM_RESULTS)
-            .arg("MAXLEN")
-            .arg("~")
-            .arg(STREAM_MAXLEN)
-            .arg("*")
-            .arg(PAYLOAD_FIELD)
-            .arg(&serialized)
-            .query_async(&mut conn)
-            .await
-            .map_err(|err| WorkerError::Queue(format!("XADD {STREAM_RESULTS} failed: {err}")))?;
-
+        // Persist result to oj:results before acknowledging the source job.
+        xadd_result(&mut conn, result).await?;
         ack_message(&mut conn, stream, message_id).await
     }
 
@@ -154,7 +144,6 @@ impl RedisStreamsQueueClient {
     ) -> Result<(), WorkerError> {
         let mut conn = self.connect().await?;
         let job_json = serde_json::to_string(&job.payload)?;
-        let res_json = serde_json::to_string(result)?;
 
         let _: String = redis::cmd("XADD")
             .arg(STREAM_DLQ)
@@ -176,18 +165,7 @@ impl RedisStreamsQueueClient {
             .await
             .map_err(|err| WorkerError::Queue(format!("XADD {STREAM_DLQ} failed: {err}")))?;
 
-        let _: String = redis::cmd("XADD")
-            .arg(STREAM_RESULTS)
-            .arg("MAXLEN")
-            .arg("~")
-            .arg(STREAM_MAXLEN)
-            .arg("*")
-            .arg(PAYLOAD_FIELD)
-            .arg(&res_json)
-            .query_async(&mut conn)
-            .await
-            .map_err(|err| WorkerError::Queue(format!("XADD {STREAM_RESULTS} failed: {err}")))?;
-
+        xadd_result(&mut conn, result).await?;
         ack_message(&mut conn, &job.stream, &job.message_id).await
     }
 
@@ -271,6 +249,25 @@ impl QueueClient for RedisStreamsQueueClient {
     }
 }
 
+async fn xadd_result(
+    conn: &mut MultiplexedConnection,
+    result: &GradingResultMessage,
+) -> Result<(), WorkerError> {
+    let serialized = serde_json::to_string(result)?;
+    let _: String = redis::cmd("XADD")
+        .arg(STREAM_RESULTS)
+        .arg("MAXLEN")
+        .arg("~")
+        .arg(STREAM_MAXLEN)
+        .arg("*")
+        .arg(PAYLOAD_FIELD)
+        .arg(&serialized)
+        .query_async(conn)
+        .await
+        .map_err(|err| WorkerError::Queue(format!("XADD {STREAM_RESULTS} failed: {err}")))?;
+    Ok(())
+}
+
 async fn ack_message(
     conn: &mut MultiplexedConnection,
     stream: &str,
@@ -303,93 +300,5 @@ async fn fetch_delivery_count(
             WorkerError::Queue(format!("XPENDING {stream}/{message_id} failed: {err}"))
         })?;
 
-    if let Value::Array(items) = value {
-        if let Some(Value::Array(entry)) = items.first() {
-            if let Some(Value::Int(count)) = entry.get(3) {
-                return Ok((*count).max(1) as u64);
-            }
-        }
-    }
-    Ok(1)
-}
-
-fn parse_xreadgroup_first(value: Value) -> Result<Option<QueuedJob>, WorkerError> {
-    let Value::Array(streams) = value else {
-        return Ok(None);
-    };
-    for stream_item in streams {
-        let Value::Array(mut parts) = stream_item else {
-            continue;
-        };
-        if parts.len() < 2 {
-            continue;
-        }
-        let entries_val = parts.remove(1);
-        let stream_name = value_to_string(&parts[0])?;
-        let Value::Array(entries) = entries_val else {
-            continue;
-        };
-        if let Some(entry) = entries.into_iter().next() {
-            if let Some((msg_id, payload)) = parse_stream_entry(entry)? {
-                return Ok(Some(QueuedJob {
-                    stream: stream_name,
-                    message_id: msg_id,
-                    payload,
-                    delivery_count: 1,
-                }));
-            }
-        }
-    }
-    Ok(None)
-}
-
-fn parse_xautoclaim_entries(value: Value) -> Result<Vec<(String, GradingJobMessage)>, WorkerError> {
-    let Value::Array(parts) = value else {
-        return Ok(Vec::new());
-    };
-    let Some(Value::Array(entries)) = parts.get(1) else {
-        return Ok(Vec::new());
-    };
-    let mut parsed = Vec::new();
-    for entry in entries {
-        if let Some((msg_id, job)) = parse_stream_entry(entry.clone())? {
-            parsed.push((msg_id, job));
-        }
-    }
-    Ok(parsed)
-}
-
-fn parse_stream_entry(entry: Value) -> Result<Option<(String, GradingJobMessage)>, WorkerError> {
-    let Value::Array(mut parts) = entry else {
-        return Ok(None);
-    };
-    if parts.len() < 2 {
-        return Ok(None);
-    }
-    let fields_val = parts.remove(1);
-    let msg_id = value_to_string(&parts[0])?;
-    let Value::Array(kv) = fields_val else {
-        return Ok(None);
-    };
-    let mut iter = kv.into_iter();
-    while let (Some(k), Some(v)) = (iter.next(), iter.next()) {
-        if value_to_string(&k)? == PAYLOAD_FIELD {
-            let raw_json = value_to_string(&v)?;
-            let job: GradingJobMessage = serde_json::from_str(&raw_json)?;
-            return Ok(Some((msg_id, job)));
-        }
-    }
-    Ok(None)
-}
-
-fn value_to_string(value: &Value) -> Result<String, WorkerError> {
-    match value {
-        Value::BulkString(bytes) => String::from_utf8(bytes.clone())
-            .map_err(|err| WorkerError::Queue(format!("non-UTF8 Redis string: {err}"))),
-        Value::SimpleString(s) => Ok(s.clone()),
-        Value::Int(i) => Ok(i.to_string()),
-        other => Err(WorkerError::Queue(format!(
-            "unexpected Redis value type: {other:?}"
-        ))),
-    }
+    Ok(parse_xpending_delivery_count(value))
 }
