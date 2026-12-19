@@ -279,18 +279,16 @@ def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
     patches_dir = REPO_ROOT / "tutor_plugin" / "tutorreejudge" / "patches"
     expected_patches = {
         "local-docker-compose-services",
-        "local-docker-compose-volumes",
         "openedx-cms-common-settings",
         "openedx-lms-common-settings",
     }
     assert expected_patches.issubset({p.name for p in patches_dir.iterdir() if p.is_file()})
 
     services_patch = (patches_dir / "local-docker-compose-services").read_text(encoding="utf-8")
-    volumes_patch = (patches_dir / "local-docker-compose-volumes").read_text(encoding="utf-8")
     assert services_patch.startswith("reejudge-redis:\n")
     assert "../plugins/reejudge/apps/redis/users.acl:" in services_patch
+    assert "../../data/reejudge-redis:/data" in services_patch
     assert "DJANGO_SETTINGS_MODULE: lms.envs.tutor.production" in services_patch
-    assert volumes_patch.startswith("reejudge_redis_data:")
 
     acl_text = (
         REPO_ROOT

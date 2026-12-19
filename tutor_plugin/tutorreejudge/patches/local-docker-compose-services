@@ -5,7 +5,7 @@ reejudge-redis:
   volumes:
     - ../plugins/reejudge/apps/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     - ../plugins/reejudge/apps/redis/users.acl:/usr/local/etc/redis/users.acl:ro
-    - reejudge_redis_data:/data
+    - ../../data/reejudge-redis:/data
   healthcheck:
     test: ["CMD", "redis-cli", "--user", "oj_host", "--pass", "{{ REEJUDGE_REDIS_HOST_PASSWORD }}", "PING"]
     interval: 10s
