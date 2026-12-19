@@ -1,0 +1,60 @@
+[project]
+name = "reejudge"
+version = "0.1.0"
+description = "External Online Judge plugin and isolated grading subsystem for Open edX (release/ulmo.2)"
+readme = "README.md"
+authors = [
+    { name = "riefproject", email = "173629489+riefproject@users.noreply.github.com" },
+]
+requires-python = ">=3.12"
+dependencies = [
+    "django>=4.2,<6",
+    "djangorestframework>=3.15,<4",
+    "drf-spectacular>=0.27,<1",
+    "redis>=5,<6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<9",
+    "pytest-django>=4.9,<5",
+    "ruff>=0.7,<1",
+]
+
+[project.entry-points."lms.djangoapp"]
+reejudge = "reejudge.apps:ReejudgeConfig"
+
+[project.entry-points."cms.djangoapp"]
+reejudge = "reejudge.apps:ReejudgeConfig"
+
+[project.entry-points."xblock.v1"]
+reejudge = "reejudge.edx_bridge.xblock.reejudge_xblock:ReejudgeXBlock"
+
+[project.entry-points."openedx.course_tab"]
+reejudge_admin = "reejudge.edx_bridge.tabs:OnlineJudgeAdminTab"
+reejudge = "reejudge.edx_bridge.tabs:OnlineJudgeTab"
+
+[build-system]
+requires = ["uv_build>=0.12.15,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/reejudge/migrations/*.py" = ["ANN", "E501"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.test_project.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "redis: tests requiring a live reejudge-redis instance",
+    "integration: end-to-end integration tests",
+]
