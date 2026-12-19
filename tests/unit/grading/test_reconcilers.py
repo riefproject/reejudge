@@ -2,15 +2,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 from io import StringIO
-from typing import Any
 
 import pytest
 from django.core.management import call_command
+from tests.fakes import InMemoryStreamsBroker
 
-from reejudge.core.constants import (
-    DEFAULT_PENDING_SLOT_TTL_SECONDS,
-    DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
-)
 from reejudge.core.enums import (
     GradeSyncStatus,
     GradingStatus,
@@ -19,7 +15,6 @@ from reejudge.core.enums import (
     TriggerKind,
     Verdict,
 )
-from reejudge.core.errors.exceptions import BrokerUnavailableError
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.management.commands.reejudge_consume_results import Command as ConsumeCommand
 from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
@@ -36,80 +31,6 @@ from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 from reejudge.modules.submissions.models.custom_run_model import CustomRun
 from reejudge.modules.submissions.models.submission_model import Submission
 from reejudge.modules.submissions.models.submission_source_model import SubmissionSource
-
-
-class FakeConsumerBroker:
-    def __init__(self) -> None:
-        self.enqueued: list[tuple[JobPriority, dict[str, Any]]] = []
-        self.released_slots: list[tuple[int, str]] = []
-        self.cleared_status: list[str] = []
-        self.fail_enqueue_remaining: int = 0
-        self.ensured_group: bool = False
-        self.reclaimed_entries: list[tuple[str, dict[str, Any]]] = []
-        self.new_entries: list[tuple[str, dict[str, Any]]] = []
-        self.acked_ids: list[str] = []
-
-    def reserve_pending_slot(
-        self,
-        *,
-        user_id: int,
-        job_id: str,
-        now_sec: int,
-        max_pending: int,
-        ttl_sec: int = DEFAULT_PENDING_SLOT_TTL_SECONDS,
-    ) -> bool:
-        del user_id, job_id, now_sec, max_pending, ttl_sec
-        return True
-
-    def release_pending_slot(self, *, user_id: int, job_id: str) -> None:
-        self.released_slots.append((user_id, job_id))
-
-    def enqueue_job(self, priority: JobPriority, payload: dict[str, Any]) -> str:
-        if self.fail_enqueue_remaining > 0:
-            self.fail_enqueue_remaining -= 1
-            raise BrokerUnavailableError("Redis down")
-        self.enqueued.append((priority, payload))
-        return f"1766078400-{len(self.enqueued)}"
-
-    def get_running_status(self, job_id: str) -> str | None:
-        del job_id
-        return None
-
-    def clear_running_status(self, job_id: str) -> None:
-        self.cleared_status.append(job_id)
-
-    def invalidate_scoreboard(self, contest_id: int) -> None:
-        del contest_id
-
-    def ensure_results_group(self) -> None:
-        self.ensured_group = True
-
-    def read_results_batch(
-        self,
-        consumer_id: str,
-        *,
-        count: int = 10,
-        block_ms: int = 2_000,
-    ) -> list[tuple[str, dict[str, Any]]]:
-        del consumer_id, count, block_ms
-        batch = list(self.new_entries)
-        self.new_entries.clear()
-        return batch
-
-    def ack_result(self, msg_id: str) -> None:
-        self.acked_ids.append(msg_id)
-
-    def autoclaim_stale_results(
-        self,
-        consumer_id: str,
-        *,
-        min_idle_ms: int = DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
-        count: int = 10,
-    ) -> list[tuple[str, dict[str, Any]]]:
-        del consumer_id, min_idle_ms, count
-        batch = list(self.reclaimed_entries)
-        self.reclaimed_entries.clear()
-        return batch
 
 
 def _create_problem_and_bundle(slug: str = "rec-p1") -> tuple[ProblemConfig, TestcaseBundle]:
@@ -183,7 +104,7 @@ def test_enqueue_reconciler_recovers_grading_run_and_custom_run_on_retry() -> No
         created_at=utc_now() - timedelta(seconds=20),
     )
 
-    broker = FakeConsumerBroker()
+    broker = InMemoryStreamsBroker()
     broker.fail_enqueue_remaining = 2  # First sweep fails both; second sweep succeeds!
     reconciler = EnqueueReconciler(broker=broker)
 
@@ -201,7 +122,7 @@ def test_enqueue_reconciler_recovers_grading_run_and_custom_run_on_retry() -> No
     assert run.broker_msg_id is not None
     assert custom.status == GradingStatus.QUEUED.value
     assert custom.broker_msg_id is not None
-    assert {payload["job_id"] for _, payload in broker.enqueued} == {
+    assert {payload["job_id"] for _, _, payload in broker.jobs} == {
         "job-rec-sub",
         "job-rec-custom",
     }
@@ -235,7 +156,7 @@ def test_enqueue_reconciler_marks_system_error_after_3_retries_or_60s_age() -> N
         created_at=utc_now() - timedelta(seconds=20),
     )
 
-    broker = FakeConsumerBroker()
+    broker = InMemoryStreamsBroker()
     broker.fail_enqueue_remaining = 100
     reconciler = EnqueueReconciler(broker=broker)
 
@@ -311,42 +232,36 @@ def test_consume_results_management_command_once_mode_is_deterministic(
     run.status = GradingStatus.QUEUED.value
     run.save(update_fields=["status"])
 
-    broker = FakeConsumerBroker()
-    broker.new_entries.append(
-        (
-            "1766078400-0",
-            {
-                "schema_version": 1,
-                "job_id": "job-cmd-1",
-                "idempotency_key": f"{sub.id}:{run.id}",
-                "job_kind": JobKind.SUBMIT.value,
-                "submission_id": sub.id,
-                "grading_run_id": run.id,
-                "custom_run_id": None,
-                "bundle_id": None,
-                "status": GradingStatus.GRADED.value,
-                "verdict": Verdict.AC.value,
-                "raw_score": 100.0,
-                "max_time_ms": 20,
-                "max_memory_kb": 2048,
-                "details": {
-                    "compilation_output": "",
-                    "test_data_results": [],
-                    "subtask_results": [],
-                },
-                "custom_run_result": None,
-                "checker_verification_result": None,
-                "telemetry": {
-                    "enqueued_at_ms": 1000,
-                    "picked_up_at_ms": 1010,
-                    "compile_ms": 80,
-                    "execution_ms": 20,
-                    "worker_finished_at_ms": 1120,
-                    "worker_id": "worker-cmd",
-                    "pch_used": True,
-                },
+    broker = InMemoryStreamsBroker()
+    broker.push_result(
+        {
+            "schema_version": 1,
+            "job_id": "job-cmd-1",
+            "idempotency_key": f"{sub.id}:{run.id}",
+            "job_kind": JobKind.SUBMIT.value,
+            "submission_id": sub.id,
+            "grading_run_id": run.id,
+            "custom_run_id": None,
+            "bundle_id": None,
+            "status": GradingStatus.GRADED.value,
+            "verdict": Verdict.AC.value,
+            "raw_score": 100.0,
+            "max_time_ms": 20,
+            "max_memory_kb": 2048,
+            "details": {"compilation_output": "", "test_data_results": [], "subtask_results": []},
+            "custom_run_result": None,
+            "checker_verification_result": None,
+            "telemetry": {
+                "enqueued_at_ms": 1000,
+                "picked_up_at_ms": 1010,
+                "compile_ms": 80,
+                "execution_ms": 20,
+                "worker_finished_at_ms": 1120,
+                "worker_id": "worker-cmd",
+                "pch_used": True,
             },
-        )
+        },
+        msg_id="1766078400-0",
     )
     publisher = InMemoryGradePublisher()
 

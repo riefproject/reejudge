@@ -9,14 +9,6 @@ from reejudge.modules.grading.dtos.grading_result_dto import ReconcileStatsDTO
 from reejudge.modules.grading.repositories.grading_run_repository import GradingRunRepository
 from reejudge.modules.grading.services.grade_sync_service import GradeSyncService
 
-_TERMINAL_STATUSES: frozenset[str] = frozenset(
-    {
-        GradingStatus.GRADED.value,
-        GradingStatus.SYSTEM_ERROR.value,
-        GradingStatus.DEAD_LETTER.value,
-    }
-)
-
 
 class GradeSyncReconciler:
     def __init__(
@@ -37,7 +29,7 @@ class GradeSyncReconciler:
         failed = 0
 
         for run in self._grading_run_repo.find_pending_or_failed_grade_sync(cutoff):
-            if run.status not in _TERMINAL_STATUSES:
+            if not GradingStatus.is_terminal(run.status):
                 continue
             plan = self._grade_sync_service.build_sync_plan_for_run(run)
             if plan is None:

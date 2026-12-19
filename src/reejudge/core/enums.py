@@ -57,6 +57,19 @@ class GradingStatus(StrEnum):
     SYSTEM_ERROR = "SYSTEM_ERROR"
     DEAD_LETTER = "DEAD_LETTER"
 
+    @classmethod
+    def is_terminal(cls, status: str) -> bool:
+        return status in TERMINAL_GRADING_STATUSES
+
+
+TERMINAL_GRADING_STATUSES: frozenset[str] = frozenset(
+    {
+        GradingStatus.GRADED.value,
+        GradingStatus.SYSTEM_ERROR.value,
+        GradingStatus.DEAD_LETTER.value,
+    }
+)
+
 
 class Verdict(StrEnum):
     AC = "AC"

@@ -31,15 +31,6 @@ def _to_status_dto(run: CustomRun) -> CustomRunStatusDTO:
     )
 
 
-_TERMINAL_CUSTOM_RUN_STATUSES = frozenset(
-    {
-        GradingStatus.GRADED.value,
-        GradingStatus.SYSTEM_ERROR.value,
-        GradingStatus.DEAD_LETTER.value,
-    }
-)
-
-
 class CustomRunRepository:
     def create_custom_run(
         self,
@@ -98,7 +89,7 @@ class CustomRunRepository:
             run = CustomRun.objects.select_for_update().filter(id=custom_run_id).first()
             if run is None:
                 return None
-            if run.status in _TERMINAL_CUSTOM_RUN_STATUSES:
+            if GradingStatus.is_terminal(run.status):
                 return _to_status_dto(run)
             run.status = status
             run.verdict = verdict

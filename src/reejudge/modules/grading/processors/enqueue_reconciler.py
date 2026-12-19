@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 from reejudge.core.constants import (
     DEFAULT_ENQUEUE_MAX_AGE_SECONDS,
@@ -65,14 +67,14 @@ class EnqueueReconciler:
         failed = 0
 
         for run in self._grading_run_repo.find_stale_pending_enqueue(cutoff):
-            outcome = self._reconcile_grading_run(run, current)
-            requeued += outcome[0]
-            failed += outcome[1]
+            ok_delta, fail_delta = self._reconcile_grading_run(run, current)
+            requeued += ok_delta
+            failed += fail_delta
 
         for custom_run in self._custom_run_repo.find_stale_pending_enqueue(cutoff):
-            outcome = self._reconcile_custom_run(custom_run, current)
-            requeued += outcome[0]
-            failed += outcome[1]
+            ok_delta, fail_delta = self._reconcile_custom_run(custom_run, current)
+            requeued += ok_delta
+            failed += fail_delta
 
         return ReconcileStatsDTO(requeued_count=requeued, failed_count=failed)
 
@@ -83,11 +85,33 @@ class EnqueueReconciler:
             or self._retry_counts.get(job_id, 0) >= self._max_retries
         )
 
-    def _reconcile_grading_run(
+    def _attempt_enqueue_with_retry(
         self,
-        run: GradingRunRecordDTO,
-        now: datetime,
+        *,
+        job_id: str,
+        priority: JobPriority,
+        payload: dict[str, Any],
+        on_success: Callable[[str], None],
+        on_exhausted: Callable[[], None],
     ) -> tuple[int, int]:
+        try:
+            msg_id = self._broker.enqueue_job(priority, payload)
+        except Exception:
+            attempts = self._retry_counts.get(job_id, 0) + 1
+            self._retry_counts[job_id] = attempts
+            logger.warning(
+                "Enqueue retry %d/%d failed for job_id=%s", attempts, self._max_retries, job_id
+            )
+            if attempts >= self._max_retries:
+                on_exhausted()
+                return (0, 1)
+            return (0, 0)
+
+        on_success(msg_id)
+        self._retry_counts.pop(job_id, None)
+        return (1, 0)
+
+    def _reconcile_grading_run(self, run: GradingRunRecordDTO, now: datetime) -> tuple[int, int]:
         if self._is_expired(run.job_id, run.created_at, now):
             self._fail_grading_run(run)
             return (0, 1)
@@ -118,25 +142,13 @@ class EnqueueReconciler:
             source_code=submission.source_code,
             enqueued_at_ms=utc_now_ms(),
         )
-        try:
-            msg_id = self._broker.enqueue_job(JobPriority(run.priority), payload)
-        except Exception:
-            attempts = self._retry_counts.get(run.job_id, 0) + 1
-            self._retry_counts[run.job_id] = attempts
-            logger.warning(
-                "Enqueue retry %d/%d failed for grading_run_id=%s",
-                attempts,
-                self._max_retries,
-                run.id,
-            )
-            if attempts >= self._max_retries:
-                self._fail_grading_run(run)
-                return (0, 1)
-            return (0, 0)
-
-        self._grading_run_repo.mark_queued_if_pending(run.id, msg_id)
-        self._retry_counts.pop(run.job_id, None)
-        return (1, 0)
+        return self._attempt_enqueue_with_retry(
+            job_id=run.job_id,
+            priority=JobPriority(run.priority),
+            payload=payload,
+            on_success=lambda msg_id: self._grading_run_repo.mark_queued_if_pending(run.id, msg_id),
+            on_exhausted=lambda: self._fail_grading_run(run),
+        )
 
     def _reconcile_custom_run(
         self,
@@ -161,25 +173,16 @@ class EnqueueReconciler:
             custom_input=custom_run.custom_input,
             enqueued_at_ms=utc_now_ms(),
         )
-        try:
-            msg_id = self._broker.enqueue_job(JobPriority.HIGH, payload)
-        except Exception:
-            attempts = self._retry_counts.get(custom_run.job_id, 0) + 1
-            self._retry_counts[custom_run.job_id] = attempts
-            logger.warning(
-                "Enqueue retry %d/%d failed for custom_run_id=%s",
-                attempts,
-                self._max_retries,
+        return self._attempt_enqueue_with_retry(
+            job_id=custom_run.job_id,
+            priority=JobPriority.HIGH,
+            payload=payload,
+            on_success=lambda msg_id: self._custom_run_repo.mark_queued_if_pending(
                 custom_run.custom_run_id,
-            )
-            if attempts >= self._max_retries:
-                self._fail_custom_run(custom_run)
-                return (0, 1)
-            return (0, 0)
-
-        self._custom_run_repo.mark_queued_if_pending(custom_run.custom_run_id, msg_id)
-        self._retry_counts.pop(custom_run.job_id, None)
-        return (1, 0)
+                msg_id,
+            ),
+            on_exhausted=lambda: self._fail_custom_run(custom_run),
+        )
 
     def _fail_grading_run(self, run: GradingRunRecordDTO) -> None:
         self._grading_run_repo.mark_system_error_if_pending(run.id)

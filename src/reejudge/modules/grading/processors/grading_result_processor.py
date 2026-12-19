@@ -34,6 +34,7 @@ from reejudge.modules.grading.interfaces.grade_publisher_interface import (
     ContestLookupPort,
     GradePublisherPort,
 )
+from reejudge.modules.grading.processors.result_redis_cleaner import ResultRedisCleaner
 from reejudge.modules.grading.repositories.grading_run_repository import GradingRunRepository
 from reejudge.modules.grading.repositories.grading_telemetry_repository import (
     GradingTelemetryRepository,
@@ -49,13 +50,6 @@ from reejudge.modules.submissions.repositories.custom_run_repository import Cust
 
 logger = logging.getLogger(__name__)
 
-_TERMINAL_RUN_STATUSES: frozenset[str] = frozenset(
-    {
-        GradingStatus.GRADED.value,
-        GradingStatus.SYSTEM_ERROR.value,
-        GradingStatus.DEAD_LETTER.value,
-    }
-)
 _DONE_SYNC_STATUSES: frozenset[str] = frozenset(
     {
         GradeSyncStatus.SYNCED.value,
@@ -79,14 +73,13 @@ class GradingResultProcessor:
         grade_sync_service: GradeSyncService | None = None,
         contest_lookup: ContestLookupPort | None = None,
     ) -> None:
-        self._broker = broker
         self._grading_run_repo = grading_run_repo or GradingRunRepository()
         self._telemetry_repo = telemetry_repo or GradingTelemetryRepository()
         self._user_score_repo = user_score_repo or UserProblemScoreRepository()
         self._problem_repo = problem_repo or ProblemConfigRepository()
         self._custom_run_repo = custom_run_repo or CustomRunRepository()
         self._bundle_repo = bundle_repo or TestcaseBundleRepository()
-        self._contest_lookup = contest_lookup
+        self._redis_cleaner = ResultRedisCleaner(broker=broker, contest_lookup=contest_lookup)
         self._grade_sync_service = grade_sync_service or GradeSyncService(
             grade_publisher=grade_publisher,
             grading_run_repo=self._grading_run_repo,
@@ -105,47 +98,32 @@ class GradingResultProcessor:
             logger.warning(
                 "Ignoring unknown job_kind=%s job_id=%s", message.job_kind, message.job_id
             )
-            return ProcessResultDTO(
-                should_ack=True,
-                job_kind=message.job_kind,
-                job_id=message.job_id,
-            )
+            return _outcome(message, should_ack=True)
         return handler(message)
 
     def _process_submit(self, message: GradingResultMessageDTO) -> ProcessResultDTO:
         if message.grading_run_id is None:
             logger.warning("SUBMIT result missing grading_run_id job_id=%s", message.job_id)
-            return ProcessResultDTO(
-                should_ack=True,
-                job_kind=message.job_kind,
-                job_id=message.job_id,
-            )
+            return _outcome(message, should_ack=True)
 
         phase1 = self._run_phase1_submit(message, message.grading_run_id)
         if phase1.should_cleanup_redis:
-            self._cleanup_redis_state(
+            self._redis_cleaner.cleanup_after_result(
                 job_id=message.job_id,
                 user_id=phase1.user_id if phase1.should_release_pending else None,
                 problem_id=phase1.problem_id,
             )
 
         if phase1.sync_plan is None:
-            return ProcessResultDTO(
+            return _outcome(
+                message,
                 should_ack=phase1.should_ack,
-                job_kind=message.job_kind,
-                job_id=message.job_id,
                 was_duplicate=phase1.was_duplicate,
                 grade_synced=False,
             )
 
         synced = self._grade_sync_service.sync_grade(phase1.sync_plan)
-        return ProcessResultDTO(
-            should_ack=synced,
-            job_kind=message.job_kind,
-            job_id=message.job_id,
-            was_duplicate=False,
-            grade_synced=synced,
-        )
+        return _outcome(message, should_ack=synced, grade_synced=synced)
 
     def _run_phase1_submit(
         self,
@@ -160,7 +138,7 @@ class GradingResultProcessor:
                 )
                 return Phase1SubmitOutcomeDTO(should_ack=True, was_duplicate=False, sync_plan=None)
 
-            if run.status in _TERMINAL_RUN_STATUSES:
+            if GradingStatus.is_terminal(run.status):
                 return self._handle_already_terminal_run(run)
 
             should_release_pending = run.trigger_kind != TriggerKind.REJUDGE.value
@@ -170,17 +148,10 @@ class GradingResultProcessor:
                     message,
                     grade_sync_status=GradeSyncStatus.NA.value,
                 )
-                return Phase1SubmitOutcomeDTO(
-                    should_ack=True,
-                    was_duplicate=False,
-                    sync_plan=None,
-                    user_id=run.user_id,
-                    problem_id=run.problem_id,
-                    should_release_pending=should_release_pending,
-                    should_cleanup_redis=True,
-                )
+                sync_plan: GradeSyncPlanDTO | None = None
+            else:
+                sync_plan = self._persist_and_aggregate_official(run, message)
 
-            sync_plan = self._persist_and_aggregate_official(run, message)
             return Phase1SubmitOutcomeDTO(
                 should_ack=True,
                 was_duplicate=False,
@@ -194,13 +165,10 @@ class GradingResultProcessor:
     def _handle_already_terminal_run(self, run: GradingRunRecordDTO) -> Phase1SubmitOutcomeDTO:
         if run.grade_sync_status in _DONE_SYNC_STATUSES:
             return Phase1SubmitOutcomeDTO(should_ack=True, was_duplicate=True, sync_plan=None)
-
-        # Phase 1 already committed earlier; jump directly to Phase 2 retry.
-        sync_plan = self._grade_sync_service.build_sync_plan_for_run(run)
         return Phase1SubmitOutcomeDTO(
             should_ack=True,
             was_duplicate=False,
-            sync_plan=sync_plan,
+            sync_plan=self._grade_sync_service.build_sync_plan_for_run(run),
         )
 
     def _persist_and_aggregate_official(
@@ -211,9 +179,7 @@ class GradingResultProcessor:
         problem = self._problem_repo.get_by_id(run.problem_id)
         if problem is None:
             self._persist_run_and_telemetry(
-                run.id,
-                message,
-                grade_sync_status=GradeSyncStatus.NA.value,
+                run.id, message, grade_sync_status=GradeSyncStatus.NA.value
             )
             return None
 
@@ -223,23 +189,19 @@ class GradingResultProcessor:
             max_score=problem.max_score,
         )
         prev_sync_status = self._resolve_previous_sync_status(locked_score.effective_grading_run_id)
-
         self._persist_run_and_telemetry(
-            run.id,
-            message,
-            grade_sync_status=GradeSyncStatus.PENDING.value,
+            run.id, message, grade_sync_status=GradeSyncStatus.PENDING.value
         )
 
-        official_runs = tuple(
-            self._grading_run_repo.list_official_latest_runs(run.problem_id, run.user_id)
-        )
         aggregation = compute_effective_score(
             ScoreAggregationInputDTO(
                 grading_policy=problem.grading_policy,
                 scoring_style=problem.scoring_style,
                 max_score=problem.max_score,
                 completion_threshold=problem.completion_threshold,
-                official_runs=official_runs,
+                official_runs=tuple(
+                    self._grading_run_repo.list_official_latest_runs(run.problem_id, run.user_id)
+                ),
             )
         )
         self._user_score_repo.apply_aggregation(
@@ -255,20 +217,14 @@ class GradingResultProcessor:
             GradingStatus.SYSTEM_ERROR.value,
             GradingStatus.DEAD_LETTER.value,
         )
-        if (
-            is_system_failure
-            and aggregation.effective_grading_run_id is None
-            and abs(aggregation.effective_score - locked_score.effective_score) <= SCORE_EPSILON
-        ):
-            needs_sync = False
-        else:
-            needs_sync = should_trigger_grade_sync(
-                old_score=locked_score.effective_score,
-                new_score=aggregation.effective_score,
-                prev_sync_status=prev_sync_status,
-                newly_completed=newly_completed,
-            )
-
+        needs_sync = _decide_needs_sync(
+            is_system_failure=is_system_failure,
+            has_effective_run=aggregation.effective_grading_run_id is not None,
+            old_score=locked_score.effective_score,
+            new_score=aggregation.effective_score,
+            prev_sync_status=prev_sync_status,
+            newly_completed=newly_completed,
+        )
         if not needs_sync:
             final_status = (
                 GradeSyncStatus.NA.value if is_system_failure else GradeSyncStatus.SYNCED.value
@@ -301,7 +257,6 @@ class GradingResultProcessor:
         *,
         grade_sync_status: str,
     ) -> None:
-        now_dt = utc_now()
         self._grading_run_repo.persist_grading_result(
             run_id=run_id,
             status=message.status,
@@ -311,7 +266,7 @@ class GradingResultProcessor:
             max_memory_kb=message.max_memory_kb,
             details_json=message.details,
             grade_sync_status=grade_sync_status,
-            graded_at=now_dt,
+            graded_at=utc_now(),
         )
         self._telemetry_repo.upsert_for_run(
             grading_run_id=run_id,
@@ -321,11 +276,7 @@ class GradingResultProcessor:
 
     def _process_custom_run(self, message: GradingResultMessageDTO) -> ProcessResultDTO:
         if message.custom_run_id is None:
-            return ProcessResultDTO(
-                should_ack=True,
-                job_kind=message.job_kind,
-                job_id=message.job_id,
-            )
+            return _outcome(message, should_ack=True)
 
         custom = message.custom_run_result
         updated = self._custom_run_repo.persist_result(
@@ -339,24 +290,16 @@ class GradingResultProcessor:
             stderr_text=custom.stderr_text if custom is not None else None,
         )
         if updated is not None:
-            self._cleanup_redis_state(
+            self._redis_cleaner.cleanup_after_result(
                 job_id=message.job_id,
                 user_id=updated.user_id,
                 problem_id=None,
             )
-        return ProcessResultDTO(
-            should_ack=True,
-            job_kind=message.job_kind,
-            job_id=message.job_id,
-        )
+        return _outcome(message, should_ack=True)
 
     def _process_verify_checker(self, message: GradingResultMessageDTO) -> ProcessResultDTO:
         if message.bundle_id is None:
-            return ProcessResultDTO(
-                should_ack=True,
-                job_kind=message.job_kind,
-                job_id=message.job_id,
-            )
+            return _outcome(message, should_ack=True)
 
         checker_res = message.checker_verification_result
         passed = bool(checker_res.passed) if checker_res is not None else False
@@ -376,35 +319,39 @@ class GradingResultProcessor:
             if bundle is not None and passed:
                 self._problem_repo.set_active_bundle(bundle.problem_id, bundle.id)
 
-        return ProcessResultDTO(
-            should_ack=True,
-            job_kind=message.job_kind,
-            job_id=message.job_id,
-        )
+        return _outcome(message, should_ack=True)
 
-    def _cleanup_redis_state(
-        self,
-        *,
-        job_id: str,
-        user_id: int | None,
-        problem_id: int | None,
-    ) -> None:
-        if user_id is not None:
-            try:
-                self._broker.release_pending_slot(user_id=user_id, job_id=job_id)
-            except Exception:
-                logger.warning(
-                    "Failed releasing pending slot job_id=%s user_id=%s", job_id, user_id
-                )
 
-        try:
-            self._broker.clear_running_status(job_id)
-        except Exception:
-            logger.warning("Failed clearing status cache job_id=%s", job_id)
+def _decide_needs_sync(
+    *,
+    is_system_failure: bool,
+    has_effective_run: bool,
+    old_score: float,
+    new_score: float,
+    prev_sync_status: str | None,
+    newly_completed: bool,
+) -> bool:
+    if is_system_failure and not has_effective_run and abs(new_score - old_score) <= SCORE_EPSILON:
+        return False
+    return should_trigger_grade_sync(
+        old_score=old_score,
+        new_score=new_score,
+        prev_sync_status=prev_sync_status,
+        newly_completed=newly_completed,
+    )
 
-        if problem_id is not None and self._contest_lookup is not None:
-            for contest_id in self._contest_lookup.list_contest_ids_for_problem(problem_id):
-                try:
-                    self._broker.invalidate_scoreboard(contest_id)
-                except Exception:
-                    logger.warning("Failed invalidating scoreboard contest_id=%s", contest_id)
+
+def _outcome(
+    message: GradingResultMessageDTO,
+    *,
+    should_ack: bool,
+    was_duplicate: bool = False,
+    grade_synced: bool = False,
+) -> ProcessResultDTO:
+    return ProcessResultDTO(
+        should_ack=should_ack,
+        job_kind=message.job_kind,
+        job_id=message.job_id,
+        was_duplicate=was_duplicate,
+        grade_synced=grade_synced,
+    )

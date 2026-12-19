@@ -1,19 +1,16 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
 
 import pytest
-from django.db import connection
+from tests.fakes import InMemoryStreamsBroker, TransactionAssertingGradePublisher
 
-from reejudge.core.constants import DEFAULT_PENDING_SLOT_TTL_SECONDS
 from reejudge.core.enums import (
     BundleVerificationStatus,
     GradeSyncStatus,
     GradingPolicy,
     GradingStatus,
     JobKind,
-    JobPriority,
     ScoringStyle,
     TriggerKind,
     Verdict,
@@ -23,7 +20,6 @@ from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
 from reejudge.modules.grading.dtos import (
     CheckerVerificationResultPayloadDTO,
     CustomRunResultPayloadDTO,
-    GradePublishPayloadDTO,
     GradingResultMessageDTO,
     TelemetryPayloadDTO,
 )
@@ -37,42 +33,6 @@ from reejudge.modules.submissions.models.custom_run_model import CustomRun
 from reejudge.modules.submissions.models.submission_model import Submission
 
 
-class FakeBroker:
-    def __init__(self) -> None:
-        self.released_slots: list[tuple[int, str]] = []
-        self.cleared_status_keys: list[str] = []
-        self.invalidated_contests: list[int] = []
-
-    def reserve_pending_slot(
-        self,
-        *,
-        user_id: int,
-        job_id: str,
-        now_sec: int,
-        max_pending: int,
-        ttl_sec: int = DEFAULT_PENDING_SLOT_TTL_SECONDS,
-    ) -> bool:
-        del user_id, job_id, now_sec, max_pending, ttl_sec
-        return True
-
-    def release_pending_slot(self, *, user_id: int, job_id: str) -> None:
-        self.released_slots.append((user_id, job_id))
-
-    def enqueue_job(self, priority: JobPriority, payload: dict[str, Any]) -> str:
-        del priority, payload
-        return "1-0"
-
-    def get_running_status(self, job_id: str) -> str | None:
-        del job_id
-        return None
-
-    def clear_running_status(self, job_id: str) -> None:
-        self.cleared_status_keys.append(job_id)
-
-    def invalidate_scoreboard(self, contest_id: int) -> None:
-        self.invalidated_contests.append(contest_id)
-
-
 class StaticContestLookup:
     def __init__(self, contest_ids: list[int]) -> None:
         self._contest_ids = contest_ids
@@ -80,20 +40,6 @@ class StaticContestLookup:
     def list_contest_ids_for_problem(self, problem_id: int) -> list[int]:
         del problem_id
         return list(self._contest_ids)
-
-
-class TransactionAssertingPublisher(InMemoryGradePublisher):
-    def __init__(self) -> None:
-        super().__init__()
-        self.in_atomic_flags: list[bool] = []
-
-    def publish_score(self, payload: GradePublishPayloadDTO) -> None:
-        self.in_atomic_flags.append(bool(connection.in_atomic_block))
-        super().publish_score(payload)
-
-    def emit_completion(self, user_id: int, course_id: str, usage_key: str) -> None:
-        self.in_atomic_flags.append(bool(connection.in_atomic_block))
-        super().emit_completion(user_id, course_id, usage_key)
 
 
 def _create_problem_and_bundle(
@@ -200,8 +146,8 @@ def _make_submit_msg(
 def test_submit_happy_path_runs_phase2_outside_atomic_transaction() -> None:
     problem, bundle = _create_problem_and_bundle(slug="happy-1")
     sub, run = _create_submission_and_run(problem, bundle, job_id="job-happy")
-    broker = FakeBroker()
-    publisher = TransactionAssertingPublisher()
+    broker = InMemoryStreamsBroker()
+    publisher = TransactionAssertingGradePublisher()
     processor = GradingResultProcessor(
         broker=broker,
         grade_publisher=publisher,
@@ -241,7 +187,7 @@ def test_submit_happy_path_runs_phase2_outside_atomic_transaction() -> None:
 def test_duplicate_delivery_is_idempotent_noop_and_acks() -> None:
     problem, bundle = _create_problem_and_bundle(slug="dup-1")
     sub, run = _create_submission_and_run(problem, bundle, job_id="job-dup")
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -268,7 +214,7 @@ def test_out_of_order_verdict_under_last_submission_policy() -> None:
     sub2, run2 = _create_submission_and_run(
         problem, bundle, job_id="job-sub2", submitted_at_offset_secs=60
     )
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -292,7 +238,7 @@ def test_out_of_order_verdict_under_last_submission_policy() -> None:
 def test_rejudge_lowering_score_publishes_with_only_if_higher_false() -> None:
     problem, bundle = _create_problem_and_bundle(slug="rejudge-down")
     sub, run1 = _create_submission_and_run(problem, bundle, job_id="job-r1")
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -325,7 +271,7 @@ def test_rejudge_lowering_score_publishes_with_only_if_higher_false() -> None:
 def test_rejudge_with_unchanged_score_skips_grade_publish() -> None:
     problem, bundle = _create_problem_and_bundle(slug="rejudge-same")
     sub, run1 = _create_submission_and_run(problem, bundle, job_id="job-same-1")
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -360,7 +306,7 @@ def test_late_and_staff_submissions_set_na_and_do_not_publish() -> None:
     sub_staff, run_staff = _create_submission_and_run(
         problem, bundle, job_id="job-staff", user_id=99, is_staff_submission=True
     )
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -383,8 +329,8 @@ def test_late_and_staff_submissions_set_na_and_do_not_publish() -> None:
 def test_phase2_transient_failure_marks_failed_unacked_then_retries_phase2_only() -> None:
     problem, bundle = _create_problem_and_bundle(slug="phase2-retry")
     sub, run = _create_submission_and_run(problem, bundle, job_id="job-retry")
-    broker = FakeBroker()
-    publisher = TransactionAssertingPublisher()
+    broker = InMemoryStreamsBroker()
+    publisher = TransactionAssertingGradePublisher()
     publisher.fail_next_publish_count = 1
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
@@ -422,7 +368,7 @@ def test_custom_run_and_verify_checker_routing() -> None:
         custom_input="",
         status=GradingStatus.QUEUED.value,
     )
-    broker = FakeBroker()
+    broker = InMemoryStreamsBroker()
     publisher = InMemoryGradePublisher()
     processor = GradingResultProcessor(broker=broker, grade_publisher=publisher)
 
