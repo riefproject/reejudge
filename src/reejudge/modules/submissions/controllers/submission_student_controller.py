@@ -1,0 +1,274 @@
+from __future__ import annotations
+
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.interfaces.access_interface import (
+    CourseAccessPort,
+    OpenEdxOrDjangoAccessAdapter,
+)
+from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaff
+from reejudge.modules.submissions.controllers.requests import (
+    CustomRunRequestSerializer,
+    PaginationQuerySerializer,
+    SubmitCodeRequestSerializer,
+)
+from reejudge.modules.submissions.controllers.responses import (
+    CustomRunResponseSerializer,
+    CustomRunStatusResponseSerializer,
+    SampleTestcaseListResponseSerializer,
+    SubmissionHistoryListResponseSerializer,
+    SubmissionStatusResponseSerializer,
+    SubmitCodeResponseSerializer,
+)
+from reejudge.modules.submissions.controllers.samples import (
+    CUSTOM_RUN_REQUEST_EXAMPLE,
+    CUSTOM_RUN_RESPONSE_EXAMPLE,
+    CUSTOM_RUN_STATUS_RESPONSE_EXAMPLE,
+    ERROR_MAX_PENDING_EXAMPLE,
+    SUBMISSION_STATUS_RESPONSE_EXAMPLE,
+    SUBMIT_CODE_REQUEST_EXAMPLE,
+    SUBMIT_CODE_RESPONSE_EXAMPLE,
+)
+from reejudge.modules.submissions.dtos import CustomRunInputDTO, SubmitCodeInputDTO
+from reejudge.modules.submissions.services import (
+    CustomRunService,
+    StatusPollingService,
+    SubmissionQueryService,
+    SubmissionService,
+)
+
+
+def _is_actor_staff(request: Request, course_id: str, access_port: CourseAccessPort) -> bool:
+    return access_port.is_course_staff(request.user, course_id)
+
+
+class ProblemSubmissionsController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(
+        self,
+        submit_service: SubmissionService | None = None,
+        query_service: SubmissionQueryService | None = None,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._submit_service = submit_service if submit_service is not None else SubmissionService()
+        self._query_service = (
+            query_service if query_service is not None else SubmissionQueryService()
+        )
+
+    def get_course_id(self, request: Request) -> str:
+        problem_id = self.kwargs.get("problem_id")
+        return (
+            self._submit_service.resolve_course_id(problem_id)
+            if isinstance(problem_id, int)
+            else ""
+        )
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="Submit official solution code",
+        description="Validates, reserves a pending slot, persists, and enqueues grading.",
+        request=SubmitCodeRequestSerializer,
+        responses={
+            202: SubmitCodeResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
+            429: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[
+            SUBMIT_CODE_REQUEST_EXAMPLE,
+            SUBMIT_CODE_RESPONSE_EXAMPLE,
+            ERROR_MAX_PENDING_EXAMPLE,
+        ],
+    )
+    def post(self, request: Request, problem_id: int) -> Response:
+        serializer = SubmitCodeRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        course_id = self._submit_service.resolve_course_id(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        output = self._submit_service.submit_code(
+            SubmitCodeInputDTO(
+                problem_id=problem_id,
+                course_id=course_id,
+                user_id=int(request.user.id or 0),
+                language=serializer.validated_data["language"],
+                source_code=serializer.validated_data["source_code"],
+                is_staff=is_staff,
+            )
+        )
+        return Response(SubmitCodeResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="List current user's submission history for a problem",
+        parameters=[PaginationQuerySerializer],
+        responses={
+            200: SubmissionHistoryListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, problem_id: int) -> Response:
+        query = PaginationQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        page = query.validated_data["page"]
+        page_size = query.validated_data["page_size"]
+
+        course_id = self._submit_service.resolve_course_id(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        items = self._query_service.list_problem_submissions_for_user(
+            problem_id,
+            user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+        payload = {"page": page, "page_size": page_size, "results": items}
+        return Response(
+            SubmissionHistoryListResponseSerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProblemCustomRunsController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else CustomRunService()
+
+    def get_course_id(self, request: Request) -> str:
+        problem_id = self.kwargs.get("problem_id")
+        return self._service.resolve_course_id(problem_id) if isinstance(problem_id, int) else ""
+
+    @extend_schema(
+        tags=["Custom Runs"],
+        summary="Run solution against custom stdin",
+        request=CustomRunRequestSerializer,
+        responses={
+            202: CustomRunResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+            429: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[
+            CUSTOM_RUN_REQUEST_EXAMPLE,
+            CUSTOM_RUN_RESPONSE_EXAMPLE,
+            ERROR_MAX_PENDING_EXAMPLE,
+        ],
+    )
+    def post(self, request: Request, problem_id: int) -> Response:
+        serializer = CustomRunRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        output = self._service.run_custom(
+            CustomRunInputDTO(
+                problem_id=problem_id,
+                user_id=int(request.user.id or 0),
+                language=serializer.validated_data["language"],
+                source_code=serializer.validated_data["source_code"],
+                custom_input=serializer.validated_data["custom_input"],
+            )
+        )
+        return Response(CustomRunResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
+
+
+class ProblemSamplesController(APIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else CustomRunService()
+
+    def get_course_id(self, request: Request) -> str:
+        problem_id = self.kwargs.get("problem_id")
+        return self._service.resolve_course_id(problem_id) if isinstance(problem_id, int) else ""
+
+    @extend_schema(
+        tags=["Problems"],
+        summary="Get public sample test cases (TestGroup 0 only)",
+        responses={
+            200: SampleTestcaseListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, problem_id: int) -> Response:
+        samples = self._service.get_sample_testcases(problem_id)
+        return Response(
+            SampleTestcaseListResponseSerializer({"results": samples}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class SubmissionStatusController(APIView):
+    permission_classes = [IsSubmissionOwnerOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else StatusPollingService()
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="Lightweight read-only status polling for an official submission",
+        responses={
+            200: SubmissionStatusResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[SUBMISSION_STATUS_RESPONSE_EXAMPLE],
+    )
+    def get(self, request: Request, submission_id: int) -> Response:
+        is_staff = _is_actor_staff(request, "", self.access_port)
+        dto = self._service.get_submission_status(
+            submission_id,
+            actor_user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+        )
+        return Response(SubmissionStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)
+
+
+class CustomRunStatusController(APIView):
+    permission_classes = [IsSubmissionOwnerOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else StatusPollingService()
+
+    @extend_schema(
+        tags=["Custom Runs"],
+        summary="Lightweight read-only status polling for a custom run",
+        responses={
+            200: CustomRunStatusResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[CUSTOM_RUN_STATUS_RESPONSE_EXAMPLE],
+    )
+    def get(self, request: Request, custom_run_id: int) -> Response:
+        is_staff = _is_actor_staff(request, "", self.access_port)
+        dto = self._service.get_custom_run_status(
+            custom_run_id,
+            actor_user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+        )
+        return Response(CustomRunStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)

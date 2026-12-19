@@ -181,6 +181,10 @@ class CustomRunService:
             zip_bytes = stream.read()
         return extract_sample_testcases(zip_bytes, bundle.manifest_json)
 
+    def resolve_course_id(self, problem_id: int) -> str:
+        problem = self._problem_repo.get_by_id(problem_id)
+        return problem.course_id if problem is not None else ""
+
     def _safe_release_slot(self, user_id: int, job_id: str) -> None:
         try:
             self._broker.release_pending_slot(user_id=user_id, job_id=job_id)

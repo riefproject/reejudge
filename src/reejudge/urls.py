@@ -17,6 +17,7 @@ api_v1_patterns = [
     ),
     path("", include("reejudge.modules.problems.urls")),
     path("", include("reejudge.modules.bundles.urls")),
+    path("", include("reejudge.modules.submissions.urls")),
 ]
 
 urlpatterns = [

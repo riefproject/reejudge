@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.permissions import IsCourseStaff
+from reejudge.modules.submissions.controllers.requests import AdminSubmissionsQuerySerializer
+from reejudge.modules.submissions.controllers.responses import (
+    BulkRejudgeResponseSerializer,
+    RejudgeResponseSerializer,
+    SubmissionHistoryListResponseSerializer,
+)
+from reejudge.modules.submissions.controllers.samples import (
+    BULK_REJUDGE_RESPONSE_EXAMPLE,
+    REJUDGE_RESPONSE_EXAMPLE,
+)
+from reejudge.modules.submissions.dtos import AdminSubmissionFilterDTO
+from reejudge.modules.submissions.services import RejudgeService, SubmissionQueryService
+
+
+class AdminCourseSubmissionsController(APIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(self, service: SubmissionQueryService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else SubmissionQueryService()
+
+    @extend_schema(
+        tags=["Admin Submissions"],
+        summary="Monitor all course submissions with filters",
+        parameters=[AdminSubmissionsQuerySerializer],
+        responses={
+            200: SubmissionHistoryListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, course_id: str) -> Response:
+        query = AdminSubmissionsQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = query.validated_data
+        page = data["page"]
+        page_size = data["page_size"]
+
+        items = self._service.list_course_submissions_for_admin(
+            course_id,
+            AdminSubmissionFilterDTO(
+                problem_id=data.get("problem_id"),
+                user_id=data.get("user_id"),
+                status=data.get("status"),
+                verdict=data.get("verdict"),
+                include_source=data.get("include_source", False),
+                limit=page_size,
+                offset=(page - 1) * page_size,
+            ),
+        )
+        payload = {"page": page, "page_size": page_size, "results": items}
+        return Response(
+            SubmissionHistoryListResponseSerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminSubmissionRejudgeController(APIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(self, service: RejudgeService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else RejudgeService()
+
+    def get_course_id(self, request: Request) -> str:
+        submission_id = self.kwargs.get("submission_id")
+        if isinstance(submission_id, int):
+            return self._service.resolve_course_id_for_submission(submission_id)
+        return ""
+
+    @extend_schema(
+        tags=["Admin Submissions"],
+        summary="Trigger single submission rejudge (low priority)",
+        request=None,
+        responses={
+            202: RejudgeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[REJUDGE_RESPONSE_EXAMPLE],
+    )
+    def post(self, request: Request, submission_id: int) -> Response:
+        result = self._service.rejudge_submission(submission_id)
+        return Response(RejudgeResponseSerializer(result).data, status=status.HTTP_202_ACCEPTED)
+
+
+class AdminProblemRejudgeController(APIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(self, service: RejudgeService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else RejudgeService()
+
+    def get_course_id(self, request: Request) -> str:
+        problem_id = self.kwargs.get("problem_id")
+        if isinstance(problem_id, int):
+            return self._service.resolve_course_id_for_problem(problem_id)
+        return ""
+
+    @extend_schema(
+        tags=["Admin Submissions"],
+        summary="Trigger bulk rejudge for all submissions on a problem (low priority)",
+        request=None,
+        responses={
+            202: BulkRejudgeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[BULK_REJUDGE_RESPONSE_EXAMPLE],
+    )
+    def post(self, request: Request, problem_id: int) -> Response:
+        result = self._service.rejudge_problem(problem_id)
+        return Response(BulkRejudgeResponseSerializer(result).data, status=status.HTTP_202_ACCEPTED)
