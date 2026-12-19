@@ -6,7 +6,7 @@ import uuid
 import pytest
 import redis
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError
+from redis.exceptions import NoPermissionError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
@@ -58,8 +58,8 @@ def test_live_redis_lua_pending_guard_stale_cleanup_and_acl() -> None:
     msg_id = broker.enqueue_job(JobPriority.HIGH, {"job_id": j1, "probe": True})
     assert "-" in msg_id
 
-    with pytest.raises(ResponseError, match="NOPERM"):
+    with pytest.raises(NoPermissionError):
         client.flushall()
 
-    with pytest.raises(ResponseError, match="NOPERM"):
+    with pytest.raises(NoPermissionError):
         client.config_get("maxmemory")
