@@ -10,6 +10,7 @@ from reejudge.core.enums import (
     Verdict,
 )
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.grading.builders.grading_run_builder import GradingRunQuerySet
 
 
 class GradingRun(models.Model):
@@ -58,6 +59,8 @@ class GradingRun(models.Model):
     details_json = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(default=utc_now)
     graded_at = models.DateTimeField(null=True, blank=True)
+
+    objects = GradingRunQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

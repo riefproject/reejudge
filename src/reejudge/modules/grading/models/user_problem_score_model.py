@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from django.db import models
 
+from reejudge.modules.grading.builders.user_problem_score_builder import (
+    UserProblemScoreQuerySet,
+)
+
 
 class UserProblemScore(models.Model):
     problem = models.ForeignKey(
@@ -32,6 +36,8 @@ class UserProblemScore(models.Model):
     last_affecting_at = models.DateTimeField(null=True, blank=True)
     completion_emitted = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = UserProblemScoreQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"

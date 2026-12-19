@@ -121,3 +121,22 @@ def test_submissions_controllers_do_not_bypass_services() -> None:
             "reejudge.modules.submissions.repositories",
         ),
     )
+
+
+def test_grading_does_not_import_contests_or_edx_bridge() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "grading",
+        ("reejudge.modules.contests", "reejudge.edx_bridge"),
+    )
+
+
+def test_grading_processors_and_services_do_not_bypass_repositories() -> None:
+    forbidden = (
+        "reejudge.modules.grading.models",
+        "reejudge.modules.grading.builders",
+        "reejudge.modules.submissions.models",
+        "reejudge.modules.problems.models",
+        "reejudge.modules.bundles.models",
+    )
+    _assert_no_forbidden_imports(SRC_ROOT / "modules" / "grading" / "processors", forbidden)
+    _assert_no_forbidden_imports(SRC_ROOT / "modules" / "grading" / "services", forbidden)

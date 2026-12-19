@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Max
 
 from reejudge.core.enums import GradingStatus, JobPriority, TriggerKind
 from reejudge.core.errors.exceptions import ResourceNotFoundError
 from reejudge.modules.grading.models.grading_run_model import GradingRun
-from reejudge.modules.grading.models.user_problem_score_model import UserProblemScore
+from reejudge.modules.grading.repositories.grading_run_repository import GradingRunRepository
+from reejudge.modules.grading.repositories.user_problem_score_repository import (
+    UserProblemScoreRepository,
+)
 from reejudge.modules.submissions.dtos.submission_dto import (
     RejudgeResultDTO,
     SubmissionRecordDTO,
@@ -51,6 +54,15 @@ def _to_record_dto(sub: Submission, *, include_source: bool = False) -> Submissi
 
 
 class SubmissionRepository:
+    def __init__(
+        self,
+        *,
+        grading_run_repo: GradingRunRepository | None = None,
+        user_score_repo: UserProblemScoreRepository | None = None,
+    ) -> None:
+        self._grading_run_repo = grading_run_repo or GradingRunRepository()
+        self._user_score_repo = user_score_repo or UserProblemScoreRepository()
+
     def create_official_submission_with_run(
         self,
         *,
@@ -106,15 +118,7 @@ class SubmissionRepository:
         )
 
     def mark_run_queued_if_pending(self, grading_run_id: int, broker_msg_id: str) -> int:
-        return int(
-            GradingRun.objects.filter(
-                id=grading_run_id,
-                status=GradingStatus.PENDING_ENQUEUE.value,
-            ).update(
-                status=GradingStatus.QUEUED.value,
-                broker_msg_id=broker_msg_id,
-            )
-        )
+        return self._grading_run_repo.mark_queued_if_pending(grading_run_id, broker_msg_id)
 
     def create_rejudge_run(
         self,
@@ -225,18 +229,10 @@ class SubmissionRepository:
         *,
         max_score: float = 100.0,
     ) -> UserScoreSnapshotDTO:
-        try:
-            with transaction.atomic():
-                UserProblemScore.objects.get_or_create(
-                    problem_id=problem_id,
-                    user_id=user_id,
-                    defaults={"max_score": max_score},
-                )
-        except IntegrityError:
-            pass
-        score = UserProblemScore.objects.select_for_update().get(
-            problem_id=problem_id,
-            user_id=user_id,
+        score = self._user_score_repo.lock_or_create(
+            problem_id,
+            user_id,
+            max_score=max_score,
         )
         return UserScoreSnapshotDTO(
             id=score.id,
