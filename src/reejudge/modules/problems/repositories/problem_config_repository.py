@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    ProblemConfigDTO,
+    UpdateProblemConfigDTO,
+)
+from reejudge.modules.problems.models.problem_config_model import ProblemConfig
+
+_UPDATABLE_FIELDS = frozenset(
+    {
+        "slug",
+        "mode",
+        "scoring_style",
+        "grading_policy",
+        "checker_type",
+        "float_epsilon",
+        "time_limit_ms",
+        "memory_limit_kb",
+        "allowed_languages",
+        "max_score",
+        "completion_threshold",
+        "max_attempts",
+        "allow_custom_run",
+        "show_correctness",
+        "due_date",
+        "reject_late_submissions",
+    }
+)
+
+
+def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
+    return ProblemConfigDTO(
+        id=instance.id,
+        usage_key=instance.usage_key,
+        course_id=instance.course_id,
+        slug=instance.slug,
+        active_bundle_id=instance.active_bundle_id,
+        mode=instance.mode,
+        scoring_style=instance.scoring_style,
+        grading_policy=instance.grading_policy,
+        checker_type=instance.checker_type,
+        float_epsilon=instance.float_epsilon,
+        time_limit_ms=instance.time_limit_ms,
+        memory_limit_kb=instance.memory_limit_kb,
+        allowed_languages=tuple(instance.allowed_languages),
+        max_score=instance.max_score,
+        completion_threshold=instance.completion_threshold,
+        max_attempts=instance.max_attempts,
+        allow_custom_run=instance.allow_custom_run,
+        show_correctness=instance.show_correctness,
+        due_date=instance.due_date,
+        reject_late_submissions=instance.reject_late_submissions,
+        created_at=instance.created_at,
+        updated_at=instance.updated_at,
+    )
+
+
+class ProblemConfigRepository:
+    def get_by_id(self, problem_id: int) -> ProblemConfigDTO | None:
+        instance = ProblemConfig.objects.with_active_bundle().filter(id=problem_id).first()
+        return _to_dto(instance) if instance is not None else None
+
+    def get_by_usage_key(self, usage_key: str) -> ProblemConfigDTO | None:
+        instance = ProblemConfig.objects.with_active_bundle().by_usage_key(usage_key).first()
+        return _to_dto(instance) if instance is not None else None
+
+    def get_or_create_for_usage_key(
+        self,
+        *,
+        usage_key: str,
+        course_id: str,
+        slug: str,
+    ) -> tuple[ProblemConfigDTO, bool]:
+        instance, created = ProblemConfig.objects.get_or_create(
+            usage_key=usage_key,
+            defaults={"course_id": course_id, "slug": slug},
+        )
+        return _to_dto(instance), created
+
+    def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]:
+        queryset = ProblemConfig.objects.with_active_bundle().for_course(course_id).order_by("id")
+        return [_to_dto(item) for item in queryset]
+
+    def update_config(
+        self,
+        problem_id: int,
+        dto: UpdateProblemConfigDTO,
+    ) -> ProblemConfigDTO | None:
+        instance = ProblemConfig.objects.filter(id=problem_id).first()
+        if instance is None:
+            return None
+
+        changed_fields: list[str] = []
+        fields_to_apply = dto.provided_fields & _UPDATABLE_FIELDS
+        for field_name in fields_to_apply:
+            value = getattr(dto, field_name)
+            if field_name == "allowed_languages" and value is not None:
+                value = list(value)
+            setattr(instance, field_name, value)
+            changed_fields.append(field_name)
+
+        if changed_fields:
+            changed_fields.append("updated_at")
+            instance.save(update_fields=changed_fields)
+        return _to_dto(instance)

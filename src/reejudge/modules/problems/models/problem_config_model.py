@@ -11,6 +11,7 @@ from reejudge.core.enums import (
     ShowCorrectness,
 )
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.modules.problems.builders.problem_config_builder import ProblemConfigQuerySet
 
 
 def default_allowed_languages() -> list[str]:
@@ -65,6 +66,8 @@ class ProblemConfig(models.Model):
     reject_late_submissions = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=utc_now)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ProblemConfigQuerySet.as_manager()
 
     class Meta:
         app_label = "reejudge"
