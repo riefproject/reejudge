@@ -51,7 +51,6 @@ def test_upload_deduplication_versioning_and_download(tmp_path: Path) -> None:
     assert first.checker_language is None
     assert problem_repo.get_by_id(problem.id).active_bundle_id == first.id  # type: ignore[union-attr]
 
-    # Re-uploading identical content deduplicates without creating a second DB row.
     dedup = service.upload_bundle(
         UploadBundleInputDTO(problem_id=problem.id, uploaded_by_user_id=10, archive_bytes=zip_v1)
     )
@@ -60,7 +59,6 @@ def test_upload_deduplication_versioning_and_download(tmp_path: Path) -> None:
     assert dedup.is_active is True
     assert len(bundle_repo.list_for_problem(problem.id)) == 1
 
-    # Uploading a new version activates v2 while preserving v1 immutably.
     zip_v2 = _make_zip({"add_1.in": b"2 3\n", "add_1.out": b"5\n"})
     second = service.upload_bundle(
         UploadBundleInputDTO(problem_id=problem.id, uploaded_by_user_id=10, archive_bytes=zip_v2)
@@ -71,7 +69,6 @@ def test_upload_deduplication_versioning_and_download(tmp_path: Path) -> None:
     assert problem_repo.get_by_id(problem.id).active_bundle_id == second.id  # type: ignore[union-attr]
     assert len(bundle_repo.list_for_problem(problem.id)) == 2
 
-    # Both v1 and v2 remain downloadable with valid embedded manifest.json.
     for bundle in (first, second):
         dl = service.get_bundle_stream(problem.id, bundle.sha256)
         with dl.stream as stream:

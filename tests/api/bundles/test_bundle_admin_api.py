@@ -51,7 +51,6 @@ def test_admin_bundle_upload_rbac_success_and_errors(
 
     client = APIClient()
 
-    # Learner cannot upload bundles.
     client.force_authenticate(user=learner)
     forbidden = client.post(
         url,
@@ -62,7 +61,6 @@ def test_admin_bundle_upload_rbac_success_and_errors(
     assert forbidden.json()["error"]["code"] == "PERMISSION_DENIED"
     assert "manifest_json" not in forbidden.json()
 
-    # Staff uploads valid subtask ZIP -> 201 READY.
     client.force_authenticate(user=staff)
     valid_zip = _make_zip_upload(
         {
@@ -89,7 +87,6 @@ def test_admin_bundle_upload_rbac_success_and_errors(
         {"id": 2, "points": 70.0},
     ]
 
-    # Staff uploads bundle with custom scorer -> 202 VERIFYING.
     scorer_zip = _make_zip_upload(
         {
             "p_1.in": b"1\n",
@@ -102,13 +99,11 @@ def test_admin_bundle_upload_rbac_success_and_errors(
     assert verifying.json()["verification_status"] == "VERIFYING"
     assert verifying.json()["is_active"] is False
 
-    # Zip Slip rejected with 400 INVALID_ZIP_ARCHIVE.
     slip_zip = _make_zip_upload({"../etc/passwd": b"root:x:0:0"})
     slip_resp = client.post(url, {"file": slip_zip}, format="multipart")
     assert slip_resp.status_code == 400
     assert slip_resp.json()["error"]["code"] == "INVALID_ZIP_ARCHIVE"
 
-    # Malformed subtask_points JSON rejected with 400 INVALID_PAYLOAD.
     bad_json = client.post(
         url,
         {
@@ -120,7 +115,6 @@ def test_admin_bundle_upload_rbac_success_and_errors(
     assert bad_json.status_code == 400
     assert bad_json.json()["error"]["code"] == "INVALID_PAYLOAD"
 
-    # Missing problem returns 404.
     not_found = client.post(
         "/api/reejudge/v1/admin/problems/999999/bundles/",
         {"file": _make_zip_upload({"p_1.in": b"1\n", "p_1.out": b"1\n"})},

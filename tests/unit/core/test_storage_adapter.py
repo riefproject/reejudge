@@ -17,7 +17,6 @@ def test_storage_adapter_saves_idempotently_and_reads_exact_bytes(tmp_path: Path
     assert first_path == f"reejudge/bundles/42/{sha}.zip"
     assert adapter.exists(first_path) is True
 
-    # Saving again with same SHA-256 must not overwrite existing immutable content.
     second_path = adapter.save_bundle(problem_id=42, sha256=sha, content=b"different-bytes")
     assert second_path == first_path
 

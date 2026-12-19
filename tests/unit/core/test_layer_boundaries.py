@@ -69,3 +69,25 @@ def test_problems_controllers_do_not_bypass_services() -> None:
             "reejudge.modules.problems.repositories",
         ),
     )
+
+
+def test_bundles_services_do_not_bypass_repositories() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "bundles" / "services",
+        (
+            "reejudge.modules.bundles.models",
+            "reejudge.modules.bundles.builders",
+            "reejudge.modules.problems.models",
+        ),
+    )
+
+
+def test_bundles_controllers_do_not_bypass_services() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules" / "bundles" / "controllers",
+        (
+            "reejudge.modules.bundles.models",
+            "reejudge.modules.bundles.builders",
+            "reejudge.modules.bundles.repositories",
+        ),
+    )

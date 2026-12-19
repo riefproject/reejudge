@@ -87,7 +87,6 @@ def test_worker_bundle_download_hmac_auth_and_streaming(
     worker_client = APIClient()
     download_path = f"/api/reejudge/v1/worker/problems/{problem.id}/bundle/{sha256}/"
 
-    # Valid HMAC -> 200 streaming ZIP with matching SHA-256 & manifest.json.
     ok = worker_client.get(download_path, **_worker_headers(download_path))
     assert ok.status_code == 200
     assert ok["Content-Type"] == "application/zip"
@@ -98,7 +97,6 @@ def test_worker_bundle_download_hmac_auth_and_streaming(
         assert "manifest.json" in zf.namelist()
         assert zf.read("prob_1.in") == b"42\n"
 
-    # Expired timestamp -> 401.
     expired_ts = int(utc_now().timestamp()) - 61
     expired = worker_client.get(
         download_path, **_worker_headers(download_path, timestamp=expired_ts)
@@ -106,7 +104,6 @@ def test_worker_bundle_download_hmac_auth_and_streaming(
     assert expired.status_code == 401
     assert expired.json()["error"]["code"] == "INVALID_HMAC_SIGNATURE"
 
-    # Wrong Bearer key -> 401.
     wrong_key = worker_client.get(
         download_path,
         **_worker_headers(download_path, api_key="wrong-key"),
@@ -114,7 +111,6 @@ def test_worker_bundle_download_hmac_auth_and_streaming(
     assert wrong_key.status_code == 401
     assert wrong_key.json()["error"]["code"] == "INVALID_HMAC_SIGNATURE"
 
-    # Tampered signature -> 401.
     tampered = worker_client.get(
         download_path,
         **_worker_headers(download_path, signature_override="0" * 64),
@@ -122,7 +118,6 @@ def test_worker_bundle_download_hmac_auth_and_streaming(
     assert tampered.status_code == 401
     assert tampered.json()["error"]["code"] == "INVALID_HMAC_SIGNATURE"
 
-    # Missing bundle -> 404.
     missing_path = f"/api/reejudge/v1/worker/problems/{problem.id}/bundle/{'f' * 64}/"
     not_found = worker_client.get(missing_path, **_worker_headers(missing_path))
     assert not_found.status_code == 404
