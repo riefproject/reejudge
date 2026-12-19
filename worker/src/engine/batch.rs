@@ -1,0 +1,292 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::checker::{build_builtin_checker, Checker};
+use crate::config::{LanguageProfile, LanguagesConfig};
+use crate::contracts::{
+    BundleManifest, GradingResultDetails, JobLimits, JobScoring, LanguageCode, ManifestMode,
+    ManifestTestCase, ManifestTestGroup, ScoringStyle, TestCaseResult, TestGroupResult, Verdict,
+};
+use crate::engine::aggregator::{
+    aggregate_batch_sum, aggregate_icpc, aggregate_subtasks_min, AggregatedGrade,
+};
+use crate::engine::compiler::{CompileOutcome, SolutionCompiler};
+use crate::engine::custom_run::{
+    build_execute_spec, execute_custom_run, STDIN_FILENAME, STDOUT_FILENAME,
+};
+use crate::error::WorkerError;
+use crate::sandbox::{Sandbox, SandboxFactory, SandboxRunSpec};
+
+pub use crate::engine::custom_run::{CustomRunOutcome, CustomRunRequest};
+
+#[derive(Debug, Clone)]
+pub struct GradeRequest {
+    pub language: LanguageCode,
+    pub source_code: String,
+    pub limits: JobLimits,
+    pub scoring: JobScoring,
+    pub bundle_dir: PathBuf,
+    pub manifest: BundleManifest,
+}
+
+#[derive(Debug, Clone)]
+pub struct GradeOutcome {
+    pub verdict: Verdict,
+    pub raw_score: f64,
+    pub max_time_ms: u64,
+    pub max_memory_kb: u64,
+    pub details: GradingResultDetails,
+    pub compile_ms: u64,
+    pub execution_ms: u64,
+    pub pch_used: bool,
+}
+
+#[derive(Default)]
+struct RunMetrics {
+    max_time_ms: u64,
+    max_memory_kb: u64,
+    execution_ms: u64,
+}
+
+pub struct BatchEngine {
+    sandbox_factory: Arc<dyn SandboxFactory>,
+    languages: Arc<LanguagesConfig>,
+    compiler: SolutionCompiler,
+}
+
+impl BatchEngine {
+    pub fn new(
+        sandbox_factory: Arc<dyn SandboxFactory>,
+        languages: Arc<LanguagesConfig>,
+        pch_dir: PathBuf,
+    ) -> Self {
+        let compiler = SolutionCompiler::new(Arc::clone(&sandbox_factory), pch_dir);
+        Self {
+            sandbox_factory,
+            languages,
+            compiler,
+        }
+    }
+
+    pub async fn grade_submission(
+        &self,
+        slot_index: u32,
+        req: &GradeRequest,
+    ) -> Result<GradeOutcome, WorkerError> {
+        let profile = self.languages.profile(req.language)?;
+        let compiled = self
+            .compiler
+            .compile(slot_index, profile, &req.source_code, &req.limits)
+            .await?;
+
+        if !compiled.succeeded {
+            return Ok(compile_error_outcome(compiled));
+        }
+
+        let checker = build_builtin_checker(req.scoring.checker_type, req.scoring.float_epsilon)?;
+        let exec_box = self.prepare_execute_box(slot_index, profile, &compiled.executable_bytes)?;
+        let run_spec = build_execute_spec(profile, &req.limits);
+
+        let eval_ctx = EvaluationContext {
+            exec_box: exec_box.as_ref(),
+            checker: checker.as_ref(),
+            run_spec: &run_spec,
+            executable_filename: &profile.executable_filename,
+            bundle_dir: &req.bundle_dir,
+        };
+
+        let mut failed_subtasks = HashSet::new();
+        let mut metrics = RunMetrics::default();
+        let mut test_data_results = Vec::with_capacity(req.manifest.test_groups.len());
+
+        for group in &req.manifest.test_groups {
+            let group_res = eval_ctx
+                .evaluate_group(group, &mut failed_subtasks, &mut metrics)
+                .await?;
+            test_data_results.push(group_res);
+        }
+
+        let aggregated = aggregate_grade(&req.scoring, &req.manifest, &test_data_results);
+        Ok(GradeOutcome {
+            verdict: aggregated.verdict,
+            raw_score: aggregated.raw_score,
+            max_time_ms: metrics.max_time_ms,
+            max_memory_kb: metrics.max_memory_kb,
+            details: GradingResultDetails {
+                compilation_output: compiled.compilation_output,
+                test_data_results,
+                subtask_results: aggregated.subtask_results,
+            },
+            compile_ms: compiled.compile_ms,
+            execution_ms: metrics.execution_ms,
+            pch_used: compiled.pch_used,
+        })
+    }
+
+    pub async fn run_custom(
+        &self,
+        slot_index: u32,
+        req: &CustomRunRequest,
+    ) -> Result<CustomRunOutcome, WorkerError> {
+        execute_custom_run(
+            &self.sandbox_factory,
+            &self.languages,
+            &self.compiler,
+            slot_index,
+            req,
+        )
+        .await
+    }
+
+    fn prepare_execute_box(
+        &self,
+        slot_index: u32,
+        profile: &LanguageProfile,
+        executable_bytes: &[u8],
+    ) -> Result<Box<dyn Sandbox>, WorkerError> {
+        let exec_box = self.sandbox_factory.create_box(slot_index)?;
+        exec_box.write_file(&profile.executable_filename, executable_bytes)?;
+        exec_box.set_executable_readonly(&profile.executable_filename)?;
+        Ok(exec_box)
+    }
+}
+
+fn compile_error_outcome(compiled: CompileOutcome) -> GradeOutcome {
+    GradeOutcome {
+        verdict: Verdict::Ce,
+        raw_score: 0.0,
+        max_time_ms: 0,
+        max_memory_kb: 0,
+        details: GradingResultDetails {
+            compilation_output: compiled.compilation_output,
+            test_data_results: Vec::new(),
+            subtask_results: Vec::new(),
+        },
+        compile_ms: compiled.compile_ms,
+        execution_ms: 0,
+        pch_used: compiled.pch_used,
+    }
+}
+
+fn should_skip_test_case(
+    group_id: i32,
+    subtask_ids: &[i32],
+    failed_subtasks: &HashSet<i32>,
+) -> bool {
+    group_id >= 1
+        && !subtask_ids.is_empty()
+        && subtask_ids
+            .iter()
+            .all(|sid| *sid >= 1 && failed_subtasks.contains(sid))
+}
+
+fn record_failed_subtasks(
+    verdict: Verdict,
+    subtask_ids: &[i32],
+    failed_subtasks: &mut HashSet<i32>,
+) {
+    if matches!(verdict, Verdict::Ac | Verdict::Ok) {
+        return;
+    }
+    for &sid in subtask_ids {
+        if sid >= 1 {
+            failed_subtasks.insert(sid);
+        }
+    }
+}
+
+fn aggregate_grade(
+    scoring: &JobScoring,
+    manifest: &BundleManifest,
+    test_data_results: &[TestGroupResult],
+) -> AggregatedGrade {
+    match (scoring.style, manifest.mode) {
+        (ScoringStyle::Icpc, _) => aggregate_icpc(test_data_results, scoring.max_score),
+        (ScoringStyle::Ioi, ManifestMode::BatchWithSubtasks) => {
+            aggregate_subtasks_min(&manifest.subtasks, test_data_results, scoring.max_score)
+        }
+        (ScoringStyle::Ioi, ManifestMode::Batch) => {
+            aggregate_batch_sum(test_data_results, scoring.max_score)
+        }
+    }
+}
+
+struct EvaluationContext<'a> {
+    exec_box: &'a dyn Sandbox,
+    checker: &'a dyn Checker,
+    run_spec: &'a SandboxRunSpec,
+    executable_filename: &'a str,
+    bundle_dir: &'a Path,
+}
+
+impl EvaluationContext<'_> {
+    async fn evaluate_group(
+        &self,
+        group: &ManifestTestGroup,
+        failed_subtasks: &mut HashSet<i32>,
+        metrics: &mut RunMetrics,
+    ) -> Result<TestGroupResult, WorkerError> {
+        let mut case_results = Vec::with_capacity(group.test_cases.len());
+
+        for tc in &group.test_cases {
+            if should_skip_test_case(group.id, &tc.subtask_ids, failed_subtasks) {
+                case_results.push(TestCaseResult {
+                    case_index: tc.case_index,
+                    verdict: Verdict::Skp,
+                    score: "0".to_string(),
+                    subtask_ids: tc.subtask_ids.clone(),
+                    execution_result: None,
+                });
+                continue;
+            }
+
+            let res = self.evaluate_case(tc, metrics).await?;
+            record_failed_subtasks(res.verdict, &tc.subtask_ids, failed_subtasks);
+            case_results.push(res);
+        }
+
+        Ok(TestGroupResult {
+            test_group_id: group.id,
+            test_case_results: case_results,
+        })
+    }
+
+    async fn evaluate_case(
+        &self,
+        tc: &ManifestTestCase,
+        metrics: &mut RunMetrics,
+    ) -> Result<TestCaseResult, WorkerError> {
+        self.exec_box
+            .remove_all_files_except(&[self.executable_filename])?;
+        let input_bytes = fs::read(self.bundle_dir.join(&tc.input))?;
+        let expected_bytes = fs::read(self.bundle_dir.join(&tc.output))?;
+        self.exec_box.write_file(STDIN_FILENAME, &input_bytes)?;
+
+        let started = Instant::now();
+        let run_out = self.exec_box.run(self.run_spec).await?;
+        metrics.execution_ms += started.elapsed().as_millis() as u64;
+        metrics.max_time_ms = metrics.max_time_ms.max(run_out.execution.time_ms);
+        metrics.max_memory_kb = metrics.max_memory_kb.max(run_out.execution.memory_kb);
+
+        let (verdict, score) = if let Some(override_v) = run_out.verdict_override {
+            (override_v, "0".to_string())
+        } else {
+            let actual_bytes = self.exec_box.read_file(STDOUT_FILENAME).unwrap_or_default();
+            let checked = self
+                .checker
+                .check(&input_bytes, &expected_bytes, &actual_bytes)?;
+            (checked.verdict, checked.score_str)
+        };
+
+        Ok(TestCaseResult {
+            case_index: tc.case_index,
+            verdict,
+            score,
+            subtask_ids: tc.subtask_ids.clone(),
+            execution_result: Some(run_out.execution),
+        })
+    }
+}

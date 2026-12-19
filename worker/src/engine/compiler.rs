@@ -1,0 +1,146 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::config::LanguageProfile;
+use crate::contracts::JobLimits;
+use crate::error::WorkerError;
+use crate::sandbox::{
+    truncate_utf8_bytes, SandboxFactory, SandboxMount, SandboxRunSpec,
+    DEFAULT_OUTPUT_TRUNCATE_BYTES,
+};
+
+const COMPILE_FSIZE_KB: u64 = 65_536;
+const COMPILE_WALL_EXTRA_MS: u64 = 5_000;
+const COMPILE_OUT_FILENAME: &str = "compile.out";
+const COMPILE_ERR_FILENAME: &str = "compile.err";
+
+#[derive(Debug, Clone)]
+pub struct CompileOutcome {
+    pub succeeded: bool,
+    pub executable_bytes: Vec<u8>,
+    pub compilation_output: String,
+    pub compile_ms: u64,
+    pub pch_used: bool,
+}
+
+pub struct SolutionCompiler {
+    sandbox_factory: Arc<dyn SandboxFactory>,
+    pch_dir: PathBuf,
+}
+
+impl SolutionCompiler {
+    pub fn new(sandbox_factory: Arc<dyn SandboxFactory>, pch_dir: PathBuf) -> Self {
+        Self {
+            sandbox_factory,
+            pch_dir,
+        }
+    }
+
+    pub async fn compile(
+        &self,
+        slot_index: u32,
+        profile: &LanguageProfile,
+        source_code: &str,
+        limits: &JobLimits,
+    ) -> Result<CompileOutcome, WorkerError> {
+        let compile_box = self.sandbox_factory.create_box(slot_index)?;
+        compile_box.write_file(&profile.source_filename, source_code.as_bytes())?;
+
+        let (spec, pch_used) = self.build_compile_spec(profile, limits);
+        let started = Instant::now();
+        let out = compile_box.run(&spec).await?;
+        let compile_ms = started.elapsed().as_millis() as u64;
+
+        let compilation_output = format_compile_log(&out.stdout_truncated, &out.stderr_truncated);
+        if out.verdict_override.is_some() {
+            return Ok(CompileOutcome {
+                succeeded: false,
+                executable_bytes: Vec::new(),
+                compilation_output,
+                compile_ms,
+                pch_used,
+            });
+        }
+
+        let executable_bytes = compile_box.read_file(&profile.executable_filename)?;
+        Ok(CompileOutcome {
+            succeeded: true,
+            executable_bytes,
+            compilation_output,
+            compile_ms,
+            pch_used,
+        })
+    }
+
+    fn build_compile_spec(
+        &self,
+        profile: &LanguageProfile,
+        limits: &JobLimits,
+    ) -> (SandboxRunSpec, bool) {
+        let mut command = vec![profile.compiler.clone()];
+        let mut mounts = Vec::new();
+        let pch_mount = self.resolve_pch_mount(profile);
+        let pch_used = pch_mount.is_some();
+
+        if let Some(mount) = pch_mount {
+            command.push(format!("-I{}", mount.sandbox_path));
+            mounts.push(mount);
+        }
+
+        command.extend(expand_placeholders(
+            &profile.compile_args,
+            &profile.source_filename,
+            &profile.executable_filename,
+        ));
+
+        let spec = SandboxRunSpec {
+            command,
+            stdin_file: None,
+            stdout_file: Some(COMPILE_OUT_FILENAME.to_string()),
+            stderr_file: Some(COMPILE_ERR_FILENAME.to_string()),
+            time_limit_ms: limits.compile_time_limit_ms,
+            wall_time_limit_ms: limits
+                .compile_time_limit_ms
+                .saturating_add(COMPILE_WALL_EXTRA_MS),
+            memory_limit_kb: limits.compile_memory_limit_kb,
+            stack_limit_kb: limits.compile_memory_limit_kb,
+            max_processes: profile.compile_processes,
+            max_file_size_kb: COMPILE_FSIZE_KB,
+            mounts,
+            env: Vec::new(),
+            enable_extra_time: false,
+        };
+        (spec, pch_used)
+    }
+
+    fn resolve_pch_mount(&self, profile: &LanguageProfile) -> Option<SandboxMount> {
+        if !profile.pch_enabled {
+            return None;
+        }
+        let header = profile.pch_header.as_deref()?;
+        if !self.pch_dir.join(format!("{header}.gch")).exists() {
+            return None;
+        }
+        Some(SandboxMount {
+            host_path: self.pch_dir.clone(),
+            sandbox_path: self.pch_dir.to_string_lossy().to_string(),
+            read_only: true,
+        })
+    }
+}
+
+pub fn expand_placeholders(args: &[String], source: &str, executable: &str) -> Vec<String> {
+    args.iter()
+        .map(|arg| {
+            arg.replace("{source}", source)
+                .replace("{output}", executable)
+                .replace("{executable}", executable)
+        })
+        .collect()
+}
+
+fn format_compile_log(stdout: &str, stderr: &str) -> String {
+    let raw = if !stderr.is_empty() { stderr } else { stdout };
+    truncate_utf8_bytes(raw.as_bytes(), DEFAULT_OUTPUT_TRUNCATE_BYTES)
+}
