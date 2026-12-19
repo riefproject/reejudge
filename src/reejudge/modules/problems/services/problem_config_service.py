@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from reejudge.core.errors.exceptions import InvalidPayloadError, ResourceNotFoundError
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    ProblemConfigDTO,
+    ProblemSummaryDTO,
+    UpdateProblemConfigDTO,
+)
+from reejudge.modules.problems.helpers.config_validation_helper import (
+    to_problem_summary,
+    validate_problem_config_update,
+)
+from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
+from reejudge.modules.problems.repositories.problem_config_repository import (
+    ProblemConfigRepository,
+)
+
+
+class ProblemConfigService:
+    def __init__(
+        self,
+        repository: ProblemConfigRepositoryPort | None = None,
+    ) -> None:
+        self._repository: ProblemConfigRepositoryPort = (
+            repository if repository is not None else ProblemConfigRepository()
+        )
+
+    def get_by_usage_key(self, usage_key: str) -> ProblemSummaryDTO:
+        normalized = usage_key.strip()
+        if not normalized:
+            raise InvalidPayloadError(
+                "usage_key query parameter is required.",
+                details={"field": "usage_key"},
+            )
+        config = self._repository.get_by_usage_key(normalized)
+        if config is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"usage_key": normalized},
+            )
+        return to_problem_summary(config)
+
+    def get_admin_config(self, problem_id: int) -> ProblemConfigDTO:
+        config = self._repository.get_by_id(problem_id)
+        if config is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": problem_id},
+            )
+        return config
+
+    def update_admin_config(
+        self,
+        problem_id: int,
+        dto: UpdateProblemConfigDTO,
+    ) -> ProblemConfigDTO:
+        current = self.get_admin_config(problem_id)
+        validate_problem_config_update(current, dto)
+        updated = self._repository.update_config(problem_id, dto)
+        if updated is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": problem_id},
+            )
+        return updated
+
+    def resolve_course_id(self, problem_id: int) -> str:
+        config = self._repository.get_by_id(problem_id)
+        return config.course_id if config is not None else ""
+
+    def resolve_course_id_by_usage_key(self, usage_key: str) -> str:
+        normalized = usage_key.strip()
+        if not normalized:
+            return ""
+        config = self._repository.get_by_usage_key(normalized)
+        return config.course_id if config is not None else ""

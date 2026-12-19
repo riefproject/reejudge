@@ -1,13 +1,23 @@
 from __future__ import annotations
 
-from django.urls import path
+from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-urlpatterns = [
-    path("api/reejudge/v1/schema/", SpectacularAPIView.as_view(), name="reejudge-schema"),
+from reejudge.core.constants import API_V1_PREFIX
+
+SCHEMA_URL_NAME = "reejudge-schema"
+DOCS_URL_NAME = "reejudge-swagger-ui"
+
+api_v1_patterns = [
+    path("schema/", SpectacularAPIView.as_view(), name=SCHEMA_URL_NAME),
     path(
-        "api/reejudge/v1/docs/",
-        SpectacularSwaggerView.as_view(url_name="reejudge-schema"),
-        name="reejudge-swagger-ui",
+        "docs/",
+        SpectacularSwaggerView.as_view(url_name=SCHEMA_URL_NAME),
+        name=DOCS_URL_NAME,
     ),
+    path("", include("reejudge.modules.problems.urls")),
+]
+
+urlpatterns = [
+    path(API_V1_PREFIX, include(api_v1_patterns)),
 ]

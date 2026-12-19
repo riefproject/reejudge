@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+API_V1_PREFIX = "api/reejudge/v1/"
+
 DEFAULT_REDIS_URL = "redis://localhost:6380/0"
 DEFAULT_BROKER_TIMEOUT_SECONDS = 2.0
 
