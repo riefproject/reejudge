@@ -180,6 +180,28 @@ fn languages_toml_parses_all_supported_profiles() {
     let py_prof = langs.profile(LanguageCode::Py312).expect("PY312 profile");
     assert!(!py_prof.pch_enabled);
     assert!(py_prof.max_processes >= 1);
+
+    let java_prof = langs.profile(LanguageCode::Java21).expect("JAVA21 profile");
+    assert_eq!(java_prof.source_filename, "Main.java");
+    assert_eq!(java_prof.executable_filename, "Main.class");
+    assert!(java_prof.max_processes >= 16);
+
+    let node_prof = langs.profile(LanguageCode::Node22).expect("NODE22 profile");
+    assert_eq!(node_prof.source_filename, "main.js");
+    assert!(node_prof
+        .run_command
+        .iter()
+        .any(|a| a.contains("{memory_limit_mb}")));
+
+    let go_prof = langs.profile(LanguageCode::Go124).expect("GO124 profile");
+    assert_eq!(
+        go_prof.compile_env.get("GOCACHE").map(String::as_str),
+        Some("/tmp/gocache")
+    );
+
+    let rust_prof = langs.profile(LanguageCode::Rust).expect("RUST profile");
+    assert_eq!(rust_prof.source_filename, "main.rs");
+    assert_eq!(rust_prof.max_processes, 1);
 }
 
 #[test]

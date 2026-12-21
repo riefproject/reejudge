@@ -31,3 +31,48 @@ run_command = ["/usr/bin/python3", "{executable}"]
 max_processes = 4
 compile_processes = 16
 pch_enabled = false
+
+[languages.JAVA21]
+source_filename = "Main.java"
+executable_filename = "Main.class"
+compiler = "/usr/bin/javac"
+compile_args = ["-encoding", "UTF-8", "{source}"]
+pch_flags = []
+run_command = ["/usr/bin/java", "-Xmx{memory_limit_mb}m", "-XX:+UseSerialGC", "Main"]
+max_processes = 32
+compile_processes = 32
+pch_enabled = false
+
+[languages.NODE22]
+source_filename = "main.js"
+executable_filename = "main.js"
+compiler = "/usr/bin/node"
+compile_args = ["--check", "{source}"]
+pch_flags = []
+run_command = ["/usr/bin/node", "--max-old-space-size={memory_limit_mb}", "{executable}"]
+max_processes = 16
+compile_processes = 16
+pch_enabled = false
+
+[languages.GO124]
+source_filename = "main.go"
+executable_filename = "main"
+compiler = "/usr/bin/go"
+compile_args = ["build", "-o", "{output}", "{source}"]
+pch_flags = []
+run_command = ["./{executable}"]
+max_processes = 16
+compile_processes = 32
+pch_enabled = false
+compile_env = { GOCACHE = "/tmp/gocache", GOPATH = "/tmp/gopath", HOME = "/tmp" }
+
+[languages.RUST]
+source_filename = "main.rs"
+executable_filename = "main"
+compiler = "/usr/bin/rustc"
+compile_args = ["-O", "-o", "{output}", "{source}"]
+pch_flags = []
+run_command = ["./{executable}"]
+max_processes = 1
+compile_processes = 32
+pch_enabled = false

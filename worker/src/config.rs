@@ -134,6 +134,10 @@ pub struct LanguageProfile {
     pub compile_processes: u32,
     #[serde(default)]
     pub pch_enabled: bool,
+    #[serde(default)]
+    pub compile_env: HashMap<String, String>,
+    #[serde(default)]
+    pub run_env: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -144,7 +148,15 @@ pub struct LanguagesConfig {
 impl LanguagesConfig {
     pub fn from_toml_str(raw: &str) -> Result<Self, WorkerError> {
         let parsed: Self = toml::from_str(raw)?;
-        for required in [LanguageCode::C, LanguageCode::Cpp20, LanguageCode::Py312] {
+        for required in [
+            LanguageCode::C,
+            LanguageCode::Cpp20,
+            LanguageCode::Py312,
+            LanguageCode::Java21,
+            LanguageCode::Node22,
+            LanguageCode::Go124,
+            LanguageCode::Rust,
+        ] {
             if !parsed.languages.contains_key(&required) {
                 return Err(WorkerError::Config(format!(
                     "missing required language profile '{required:?}' in languages.toml"

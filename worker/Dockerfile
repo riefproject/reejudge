@@ -29,12 +29,19 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        curl \
         gcc \
         g++ \
+        gnupg \
+        golang-go \
+        openjdk-21-jdk-headless \
         libcap2 \
         libsystemd0 \
         python3.12 \
         python3-minimal \
+        rustc \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
     && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
     && rm -rf /var/lib/apt/lists/*
 
