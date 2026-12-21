@@ -16,7 +16,7 @@ from reejudge.core.enums import (
 )
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
-from reejudge.modules.contests.controllers.contest_controller import (
+from reejudge.modules.contests.controllers import (
     AdminContestDetailController,
     AdminCourseContestCreateController,
     ContestLeaderboardController,

@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from django.http import HttpResponse
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.errors.exceptions import InvalidPayloadError
+from reejudge.modules.contests.controllers.base_contest_controller import BaseAdminContestController
+from reejudge.modules.contests.controllers.requests import (
+    CreateContestRequestSerializer,
+    UpdateContestRequestSerializer,
+)
+from reejudge.modules.contests.controllers.responses import (
+    ContestResponseSerializer,
+    LeaderboardResponseSerializer,
+)
+from reejudge.modules.contests.controllers.samples import CREATE_CONTEST_REQUEST_EXAMPLE
+from reejudge.modules.contests.dtos.contest_dto import LeaderboardDTO
+from reejudge.modules.contests.helpers.export_helper import (
+    export_leaderboard_csv,
+    export_leaderboard_json,
+)
+from reejudge.modules.contests.services import ContestService
+
+_EXPORT_FORMATS: dict[str, tuple[Callable[[LeaderboardDTO], str], str]] = {
+    "csv": (export_leaderboard_csv, "text/csv; charset=utf-8"),
+    "json": (export_leaderboard_json, "application/json; charset=utf-8"),
+}
+
+
+class AdminCourseContestCreateController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Create a contest and attach course problems",
+        description="Creates a contest with optional freeze_time and problem alias mappings.",
+        request=CreateContestRequestSerializer,
+        responses={
+            201: ContestResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[CREATE_CONTEST_REQUEST_EXAMPLE],
+    )
+    def post(self, request: Request, course_id: str) -> Response:
+        serializer = CreateContestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        contest = self._service.create_contest(serializer.to_input_dto(course_id=course_id))
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_201_CREATED)
+
+
+class AdminContestDetailController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Retrieve contest configuration and problem mappings",
+        description="Returns contest metadata, timing, freeze state, and attached problem aliases.",
+        responses={
+            200: ContestResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, contest_id: int) -> Response:
+        del request
+        contest = self._service.get_contest(contest_id)
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Update contest settings or problem aliases and invalidate scoreboard cache",
+        description=(
+            "Updates contest schedule, freeze_time, or problems and clears cached scoreboards."
+        ),
+        request=UpdateContestRequestSerializer,
+        responses={
+            200: ContestResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def patch(self, request: Request, contest_id: int) -> Response:
+        serializer = UpdateContestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        contest = self._service.update_contest(contest_id, serializer.to_input_dto())
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+
+class AdminContestUnfreezeController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Unfreeze a frozen contest scoreboard",
+        description="Sets unfrozen_at on the contest and invalidates Redis scoreboard caches.",
+        request=None,
+        responses={
+            200: ContestResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, contest_id: int) -> Response:
+        del request
+        contest = self._service.unfreeze_contest(contest_id)
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+
+class AdminContestLeaderboardExportController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    def perform_content_negotiation(self, request: Request, force: bool = False) -> tuple[Any, str]:
+        del request, force
+        renderers = self.get_renderers()
+        return (renderers[0], renderers[0].media_type)
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Export official contest leaderboard as CSV or JSON",
+        description="Exports the official ranked scoreboard with CSV formula-injection protection.",
+        parameters=[
+            OpenApiParameter(
+                name="format",
+                type=str,
+                required=False,
+                description="Export format: csv (default) or json.",
+            ),
+        ],
+        responses={
+            200: LeaderboardResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, contest_id: int) -> HttpResponse:
+        contest = self._service.get_contest(contest_id)
+        board = self._service.get_leaderboard(
+            course_id=contest.course_id,
+            contest_id=contest_id,
+            is_staff=True,
+        )
+        fmt = str(request.query_params.get("format", "csv")).lower()
+        handler = _EXPORT_FORMATS.get(fmt)
+        if handler is None:
+            raise InvalidPayloadError(
+                "Unsupported export format. Expected csv or json.",
+                details={"format": fmt},
+            )
+        formatter, content_type = handler
+        resp = HttpResponse(formatter(board), content_type=content_type)
+        resp["Content-Disposition"] = (
+            f'attachment; filename="contest-{contest_id}-leaderboard.{fmt}"'
+        )
+        return resp

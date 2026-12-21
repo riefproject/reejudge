@@ -282,6 +282,16 @@ pub(crate) fn compile_error_outcome(compiled: CompileOutcome) -> GradeOutcome {
     }
 }
 
+pub(crate) fn skipped_case_result(tc: &ManifestTestCase) -> TestCaseResult {
+    TestCaseResult {
+        case_index: tc.case_index,
+        verdict: Verdict::Skp,
+        score: "*".to_string(),
+        subtask_ids: tc.subtask_ids.clone(),
+        execution_result: None,
+    }
+}
+
 pub(crate) fn should_skip_test_case(
     group_id: i32,
     subtask_ids: &[i32],
@@ -386,13 +396,7 @@ impl EvaluationContext<'_> {
 
         for tc in &group.test_cases {
             if should_skip_test_case(group.id, &tc.subtask_ids, failed_subtasks) {
-                case_results.push(TestCaseResult {
-                    case_index: tc.case_index,
-                    verdict: Verdict::Skp,
-                    score: "0".to_string(),
-                    subtask_ids: tc.subtask_ids.clone(),
-                    execution_result: None,
-                });
+                case_results.push(skipped_case_result(tc));
                 continue;
             }
 

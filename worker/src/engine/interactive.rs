@@ -16,7 +16,7 @@ use crate::contracts::{
 };
 use crate::engine::batch::{
     aggregate_grade, compile_error_outcome, record_failed_subtasks, should_skip_test_case,
-    GradeOutcome, GradeRequest, RunMetrics,
+    skipped_case_result, GradeOutcome, GradeRequest, RunMetrics,
 };
 use crate::engine::compiler::{expand_run_command, sorted_env_pairs, SolutionCompiler};
 use crate::engine::custom_run::build_execute_spec;
@@ -159,13 +159,7 @@ async fn evaluate_interactive_group(
     let mut case_results = Vec::with_capacity(group.test_cases.len());
     for tc in &group.test_cases {
         if should_skip_test_case(group.id, &tc.subtask_ids, failed_subtasks) {
-            case_results.push(TestCaseResult {
-                case_index: tc.case_index,
-                verdict: Verdict::Skp,
-                score: "*".to_string(),
-                subtask_ids: tc.subtask_ids.clone(),
-                execution_result: None,
-            });
+            case_results.push(skipped_case_result(tc));
             continue;
         }
         let case_res = evaluate_interactive_case(

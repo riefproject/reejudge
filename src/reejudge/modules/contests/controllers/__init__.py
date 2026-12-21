@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from reejudge.modules.contests.controllers.admin_contest_controller import (
+    AdminContestDetailController,
+    AdminContestLeaderboardExportController,
+    AdminContestUnfreezeController,
+    AdminCourseContestCreateController,
+)
 from reejudge.modules.contests.controllers.clarification_controller import (
     AdminContestAnnouncementController,
     AdminContestClarificationAnswerController,
@@ -7,10 +13,6 @@ from reejudge.modules.contests.controllers.clarification_controller import (
     ContestClarificationsController,
 )
 from reejudge.modules.contests.controllers.contest_controller import (
-    AdminContestDetailController,
-    AdminContestLeaderboardExportController,
-    AdminContestUnfreezeController,
-    AdminCourseContestCreateController,
     ContestLeaderboardController,
     ContestVirtualMeController,
     ContestVirtualStartController,

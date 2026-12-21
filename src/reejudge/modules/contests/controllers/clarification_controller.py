@@ -6,8 +6,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
-from reejudge.core.permissions import IsCourseStaff, IsEnrolledOrStaff
-from reejudge.core.views import ReejudgeAPIView
+from reejudge.modules.contests.controllers.base_contest_controller import (
+    BaseAdminContestController,
+    BaseCourseContestController,
+)
 from reejudge.modules.contests.controllers.requests import (
     AnswerClarificationRequestSerializer,
     CreateAnnouncementRequestSerializer,
@@ -24,16 +26,8 @@ from reejudge.modules.contests.dtos.contest_v2_dto import (
 from reejudge.modules.contests.services import ClarificationService
 
 
-class ContestClarificationsController(ReejudgeAPIView):
-    permission_classes = [IsEnrolledOrStaff]
-
-    def __init__(self, service: ClarificationService | None = None, **kwargs: object) -> None:
-        super().__init__(**kwargs)
-        self._service = service if service is not None else ClarificationService()
-
-    def get_course_id(self, request: Request) -> str:
-        del request
-        return str(self.kwargs.get("course_id", ""))
+class ContestClarificationsController(BaseCourseContestController[ClarificationService]):
+    service_class = ClarificationService
 
     @extend_schema(
         tags=["Contests"],
@@ -89,17 +83,8 @@ class ContestClarificationsController(ReejudgeAPIView):
         )
 
 
-class AdminContestClarificationsController(ReejudgeAPIView):
-    permission_classes = [IsCourseStaff]
-
-    def __init__(self, service: ClarificationService | None = None, **kwargs: object) -> None:
-        super().__init__(**kwargs)
-        self._service = service if service is not None else ClarificationService()
-
-    def get_course_id(self, request: Request) -> str:
-        del request
-        contest_id = self.kwargs.get("contest_id")
-        return self._service.resolve_course_id(contest_id) if isinstance(contest_id, int) else ""
+class AdminContestClarificationsController(BaseAdminContestController[ClarificationService]):
+    service_class = ClarificationService
 
     @extend_schema(
         tags=["Admin Contests"],
@@ -121,17 +106,8 @@ class AdminContestClarificationsController(ReejudgeAPIView):
         )
 
 
-class AdminContestClarificationAnswerController(ReejudgeAPIView):
-    permission_classes = [IsCourseStaff]
-
-    def __init__(self, service: ClarificationService | None = None, **kwargs: object) -> None:
-        super().__init__(**kwargs)
-        self._service = service if service is not None else ClarificationService()
-
-    def get_course_id(self, request: Request) -> str:
-        del request
-        contest_id = self.kwargs.get("contest_id")
-        return self._service.resolve_course_id(contest_id) if isinstance(contest_id, int) else ""
+class AdminContestClarificationAnswerController(BaseAdminContestController[ClarificationService]):
+    service_class = ClarificationService
 
     @extend_schema(
         tags=["Admin Contests"],
@@ -167,17 +143,8 @@ class AdminContestClarificationAnswerController(ReejudgeAPIView):
         )
 
 
-class AdminContestAnnouncementController(ReejudgeAPIView):
-    permission_classes = [IsCourseStaff]
-
-    def __init__(self, service: ClarificationService | None = None, **kwargs: object) -> None:
-        super().__init__(**kwargs)
-        self._service = service if service is not None else ClarificationService()
-
-    def get_course_id(self, request: Request) -> str:
-        del request
-        contest_id = self.kwargs.get("contest_id")
-        return self._service.resolve_course_id(contest_id) if isinstance(contest_id, int) else ""
+class AdminContestAnnouncementController(BaseAdminContestController[ClarificationService]):
+    service_class = ClarificationService
 
     @extend_schema(
         tags=["Admin Contests"],
