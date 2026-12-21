@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Self
 
 from django.db import models
@@ -16,6 +17,9 @@ _IN_FLIGHT_STATUSES = (
 class SubmissionQuerySet(models.QuerySet):
     def for_problem_and_user(self, problem_id: int, user_id: int) -> Self:
         return self.filter(problem_id=problem_id, user_id=user_id)
+
+    def for_languages(self, languages: Sequence[str]) -> Self:
+        return self.filter(language__in=list(languages))
 
     def for_course(self, course_id: str) -> Self:
         return self.filter(course_id=course_id)

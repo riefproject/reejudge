@@ -132,3 +132,41 @@ ERROR_MAX_PENDING_EXAMPLE = OpenApiExample(
     response_only=True,
     status_codes=["429"],
 )
+
+EDITOR_STATE_RESPONSE_EXAMPLE = OpenApiExample(
+    name="EditorStateResponse",
+    value={
+        "problem_id": 107,
+        "allowed_languages": ["C", "CPP20", "PY312"],
+        "default_language": "CPP20",
+        "default_source_code": "#include <iostream>\nint main() { return 0; }\n",
+        "default_source_origin": "LAST_SUBMISSION",
+        "last_submission_id": 45012,
+        "last_submitted_at": "2026-12-19T10:00:00Z",
+        "initial_code_by_language": {
+            "C": {
+                "source_code": "",
+                "origin": "EMPTY",
+                "submission_id": None,
+                "submitted_at": None,
+            },
+            "CPP20": {
+                "source_code": "#include <iostream>\nint main() { return 0; }\n",
+                "origin": "LAST_SUBMISSION",
+                "submission_id": 45012,
+                "submitted_at": "2026-12-19T10:00:00Z",
+            },
+            "PY312": {
+                "source_code": "# starter code\n",
+                "origin": "STARTER_CODE",
+                "submission_id": None,
+                "submitted_at": None,
+            },
+        },
+        "starter_code": {
+            "PY312": "# starter code\n",
+        },
+    },
+    response_only=True,
+    status_codes=["200"],
+)

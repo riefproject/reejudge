@@ -15,9 +15,11 @@ from reejudge.modules.problems.interfaces import (
 from reejudge.modules.problems.repositories import ProblemConfigRepository
 from reejudge.modules.submissions.dtos import (
     AdminSubmissionFilterDTO,
+    EditorStateDTO,
     SubmissionHistoryItemDTO,
     SubmissionRecordDTO,
 )
+from reejudge.modules.submissions.helpers import resolve_editor_state
 from reejudge.modules.submissions.interfaces import SubmissionRepositoryPort
 from reejudge.modules.submissions.repositories import SubmissionRepository
 
@@ -205,3 +207,26 @@ class SubmissionQueryService:
             is_staff=is_staff,
         )
         return _to_history_item(record, should_mask=mask)
+
+    def get_editor_state(self, problem_id: int, *, user_id: int) -> EditorStateDTO:
+        problem = self._problem_repo.get_by_id(problem_id)
+        if problem is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": problem_id},
+            )
+        latest_by_lang = self._submission_repo.find_latest_with_source_per_language(
+            problem_id,
+            user_id,
+            problem.allowed_languages,
+        )
+        return resolve_editor_state(
+            problem_id=problem.id,
+            allowed_languages=problem.allowed_languages,
+            starter_code=problem.starter_code,
+            latest_submissions=latest_by_lang,
+        )
+
+    def resolve_course_id_for_problem(self, problem_id: int) -> str:
+        problem = self._problem_repo.get_by_id(problem_id)
+        return problem.course_id if problem is not None else ""

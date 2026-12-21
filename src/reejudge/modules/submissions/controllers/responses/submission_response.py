@@ -103,3 +103,24 @@ class BulkRejudgeResponseSerializer(serializers.Serializer):
     problem_id = serializers.IntegerField()
     total_rejudged = serializers.IntegerField()
     grading_run_ids = serializers.ListField(child=serializers.IntegerField())
+
+
+class LanguageInitialCodeResponseSerializer(serializers.Serializer):
+    source_code = serializers.CharField(allow_blank=True)
+    origin = serializers.CharField()
+    submission_id = serializers.IntegerField(allow_null=True)
+    submitted_at = serializers.DateTimeField(allow_null=True)
+
+
+class EditorStateResponseSerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField()
+    allowed_languages = serializers.ListField(child=serializers.CharField())
+    default_language = serializers.CharField()
+    default_source_code = serializers.CharField(allow_blank=True)
+    default_source_origin = serializers.CharField()
+    last_submission_id = serializers.IntegerField(allow_null=True)
+    last_submitted_at = serializers.DateTimeField(allow_null=True)
+    initial_code_by_language = serializers.DictField(
+        child=LanguageInitialCodeResponseSerializer(),
+    )
+    starter_code = serializers.DictField(child=serializers.CharField())

@@ -20,6 +20,7 @@ from reejudge.modules.submissions.controllers.requests import (
 from reejudge.modules.submissions.controllers.responses import (
     CustomRunResponseSerializer,
     CustomRunStatusResponseSerializer,
+    EditorStateResponseSerializer,
     SampleTestcaseListResponseSerializer,
     SubmissionHistoryListResponseSerializer,
     SubmissionStatusResponseSerializer,
@@ -29,6 +30,7 @@ from reejudge.modules.submissions.controllers.samples import (
     CUSTOM_RUN_REQUEST_EXAMPLE,
     CUSTOM_RUN_RESPONSE_EXAMPLE,
     CUSTOM_RUN_STATUS_RESPONSE_EXAMPLE,
+    EDITOR_STATE_RESPONSE_EXAMPLE,
     ERROR_MAX_PENDING_EXAMPLE,
     SUBMISSION_STATUS_RESPONSE_EXAMPLE,
     SUBMIT_CODE_REQUEST_EXAMPLE,
@@ -376,3 +378,46 @@ class CourseMySubmissionsController(ReejudgeAPIView):
             SubmissionHistoryListResponseSerializer(payload).data,
             status=status.HTTP_200_OK,
         )
+
+
+class ProblemEditorStateController(ReejudgeAPIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(
+        self,
+        query_service: SubmissionQueryService | None = None,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._query_service = (
+            query_service if query_service is not None else SubmissionQueryService()
+        )
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        problem_id = self.kwargs.get("problem_id")
+        if isinstance(problem_id, int):
+            return self._query_service.resolve_course_id_for_problem(problem_id)
+        return ""
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="Get initial code editor state for current user",
+        description=(
+            "Returns the authenticated user's latest submitted source code per language "
+            "(with starter code and empty-string fallbacks) without exposing verdicts or scores."
+        ),
+        responses={
+            200: EditorStateResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+        examples=[EDITOR_STATE_RESPONSE_EXAMPLE],
+    )
+    def get(self, request: Request, problem_id: int) -> Response:
+        dto = self._query_service.get_editor_state(
+            problem_id,
+            user_id=int(request.user.id or 0),
+        )
+        return Response(EditorStateResponseSerializer(dto).data, status=status.HTTP_200_OK)

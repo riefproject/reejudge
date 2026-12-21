@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from django.db import transaction
@@ -12,6 +13,7 @@ from reejudge.modules.grading.repositories.grading_run_repository import Grading
 from reejudge.modules.grading.repositories.user_problem_score_repository import (
     UserProblemScoreRepository,
 )
+from reejudge.modules.submissions.dtos.editor_state_dto import LatestLanguageSubmissionDTO
 from reejudge.modules.submissions.dtos.submission_dto import (
     RejudgeResultDTO,
     SubmissionRecordDTO,
@@ -236,6 +238,45 @@ class SubmissionRepository:
             .order_by("id")
             .values_list("id", flat=True)
         )
+
+    def find_latest_with_source_per_language(
+        self,
+        problem_id: int,
+        user_id: int,
+        allowed_languages: Sequence[str],
+    ) -> dict[str, LatestLanguageSubmissionDTO]:
+        target_languages = set(allowed_languages)
+        if not target_languages:
+            return {}
+
+        latest_id_by_lang: dict[str, int] = {}
+        rows = (
+            Submission.objects.for_problem_and_user(problem_id, user_id)
+            .for_languages(list(target_languages))
+            .order_by("-submitted_at", "-id")
+            .values("id", "language")
+        )
+        for row in rows:
+            lang = str(row["language"])
+            if lang not in latest_id_by_lang:
+                latest_id_by_lang[lang] = int(row["id"])
+                if len(latest_id_by_lang) == len(target_languages):
+                    break
+
+        if not latest_id_by_lang:
+            return {}
+
+        submissions = Submission.objects.filter(id__in=latest_id_by_lang.values()).with_source()
+        result: dict[str, LatestLanguageSubmissionDTO] = {}
+        for sub in submissions:
+            source_obj = getattr(sub, "source", None)
+            result[sub.language] = LatestLanguageSubmissionDTO(
+                language=sub.language,
+                submission_id=sub.id,
+                source_code=source_obj.source_code if source_obj is not None else "",
+                submitted_at=sub.submitted_at,
+            )
+        return result
 
     def lock_or_create_user_score(
         self,

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
+from reejudge.modules.submissions.dtos.editor_state_dto import LatestLanguageSubmissionDTO
 from reejudge.modules.submissions.dtos.submission_dto import (
     CustomRunOutputDTO,
     CustomRunStatusDTO,
@@ -85,6 +87,13 @@ class SubmissionRepositoryPort(Protocol):
     ) -> list[SubmissionRecordDTO]: ...
 
     def list_ids_for_problem(self, problem_id: int) -> list[int]: ...
+
+    def find_latest_with_source_per_language(
+        self,
+        problem_id: int,
+        user_id: int,
+        allowed_languages: Sequence[str],
+    ) -> dict[str, LatestLanguageSubmissionDTO]: ...
 
     def lock_or_create_user_score(
         self,
