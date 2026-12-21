@@ -37,6 +37,8 @@ def test_all_ten_models_use_oj_table_prefix_and_no_auth_user_fk() -> None:
         "oj_user_problem_score",
         "oj_contest",
         "oj_contest_problem",
+        "oj_contest_virtual_session",
+        "oj_contest_clarification",
     }
     actual_tables = {m._meta.db_table for m in app_models}
     assert actual_tables == expected_tables

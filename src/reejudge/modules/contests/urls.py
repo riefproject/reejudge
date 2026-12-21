@@ -3,10 +3,14 @@ from __future__ import annotations
 from django.urls import path
 
 from reejudge.modules.contests.controllers import (
+    AdminContestAnnouncementController,
+    AdminContestClarificationAnswerController,
+    AdminContestClarificationsController,
     AdminContestDetailController,
     AdminContestLeaderboardExportController,
     AdminContestUnfreezeController,
     AdminCourseContestCreateController,
+    ContestClarificationsController,
     ContestLeaderboardController,
     ContestVirtualMeController,
     ContestVirtualStartController,
@@ -53,5 +57,25 @@ urlpatterns = [
         "courses/<str:course_id>/contests/<int:contest_id>/virtual/me/",
         ContestVirtualMeController.as_view(),
         name="reejudge-contest-virtual-me",
+    ),
+    path(
+        "courses/<str:course_id>/contests/<int:contest_id>/clarifications/",
+        ContestClarificationsController.as_view(),
+        name="reejudge-contest-clarifications",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/clarifications/",
+        AdminContestClarificationsController.as_view(),
+        name="reejudge-admin-contest-clarifications",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/clarifications/<int:clarification_id>/answer/",
+        AdminContestClarificationAnswerController.as_view(),
+        name="reejudge-admin-contest-clarification-answer",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/announcements/",
+        AdminContestAnnouncementController.as_view(),
+        name="reejudge-admin-contest-announcements",
     ),
 ]
