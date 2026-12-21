@@ -32,6 +32,10 @@ class AdminCourseSubmissionsController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Submissions"],
         summary="Monitor all course submissions with filters",
+        description=(
+            "Returns paginated course submissions for staff with optional problem, "
+            "user, status, verdict, and source code filters."
+        ),
         parameters=[AdminSubmissionsQuerySerializer],
         responses={
             200: SubmissionHistoryListResponseSerializer,
@@ -81,6 +85,7 @@ class AdminSubmissionRejudgeController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Submissions"],
         summary="Trigger single submission rejudge (low priority)",
+        description="Creates a new low-priority grading run for a single existing submission.",
         request=None,
         responses={
             202: RejudgeResponseSerializer,
@@ -112,6 +117,7 @@ class AdminProblemRejudgeController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Submissions"],
         summary="Trigger bulk rejudge for all submissions on a problem (low priority)",
+        description="Enqueues low-priority rejudge runs for all submissions on the problem.",
         request=None,
         responses={
             202: BulkRejudgeResponseSerializer,

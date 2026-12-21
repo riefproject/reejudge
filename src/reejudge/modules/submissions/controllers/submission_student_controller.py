@@ -114,6 +114,10 @@ class ProblemSubmissionsController(ReejudgeAPIView):
     @extend_schema(
         tags=["Submissions"],
         summary="List current user's submission history for a problem",
+        description=(
+            "Returns paginated official submissions for the authenticated user on a problem, "
+            "applying show_correctness masking rules."
+        ),
         parameters=[PaginationQuerySerializer],
         responses={
             200: SubmissionHistoryListResponseSerializer,
@@ -158,6 +162,7 @@ class ProblemCustomRunsController(ReejudgeAPIView):
     @extend_schema(
         tags=["Custom Runs"],
         summary="Run solution against custom stdin",
+        description="Enqueues an ephemeral custom run with user-supplied stdin.",
         request=CustomRunRequestSerializer,
         responses={
             202: CustomRunResponseSerializer,
@@ -203,6 +208,7 @@ class ProblemSamplesController(ReejudgeAPIView):
     @extend_schema(
         tags=["Problems"],
         summary="Get public sample test cases (TestGroup 0 only)",
+        description="Extracts and returns public sample input/output pairs from TestGroup 0.",
         responses={
             200: SampleTestcaseListResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -236,6 +242,9 @@ class SubmissionStatusController(ReejudgeAPIView):
     @extend_schema(
         tags=["Submissions"],
         summary="Lightweight read-only status polling for an official submission",
+        description=(
+            "Polls current grading status, verdict, and execution metrics for a submission."
+        ),
         responses={
             200: SubmissionStatusResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -273,6 +282,7 @@ class CustomRunStatusController(ReejudgeAPIView):
     @extend_schema(
         tags=["Custom Runs"],
         summary="Lightweight read-only status polling for a custom run",
+        description="Polls grading status, stdout/stderr, and metrics for an ephemeral custom run.",
         responses={
             200: CustomRunStatusResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -310,6 +320,7 @@ class CustomRunDetailController(ReejudgeAPIView):
     @extend_schema(
         tags=["Custom Runs"],
         summary="Delete a one-shot custom run",
+        description="Deletes an ephemeral custom run record owned by the current user or staff.",
         responses={
             204: OpenApiResponse(description="Custom run deleted."),
             401: ErrorEnvelopeResponseSerializer,
@@ -349,6 +360,7 @@ class CourseMySubmissionsController(ReejudgeAPIView):
     @extend_schema(
         tags=["Submissions"],
         summary="List the authenticated user's submissions across all problems in a course",
+        description="Returns paginated submission history for the current user across a course.",
         parameters=[PaginationQuerySerializer],
         responses={
             200: SubmissionHistoryListResponseSerializer,

@@ -9,9 +9,8 @@ from rest_framework.views import APIView
 from reejudge.core.errors.exception_handler import reejudge_exception_handler
 
 
+# Scopes drf-spectacular AutoSchema and the canonical error handler to Reejudge routes.
 class ReejudgeAPIView(APIView):
-    """Base DRF view scoping Reejudge's OpenAPI schema and error envelope to plugin routes."""
-
     schema = AutoSchema()
 
     def get_exception_handler(self) -> Callable[..., Response | None]:

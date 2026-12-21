@@ -47,7 +47,9 @@ def test_production_settings_apply_typed_env_overrides(monkeypatch: pytest.Monke
 def test_openapi_schema_and_swagger_ui_endpoints_respond(api_client: APIClient) -> None:
     schema_resp = api_client.get("/api/reejudge/v1/schema/")
     assert schema_resp.status_code == 200
-    assert "Reejudge Online Judge API" in schema_resp.content.decode("utf-8")
+    schema_text = schema_resp.content.decode("utf-8")
+    assert "Reejudge Online Judge API" in schema_text
+    assert "Base DRF view scoping" not in schema_text
 
     docs_resp = api_client.get("/api/reejudge/v1/docs/")
     assert docs_resp.status_code == 200

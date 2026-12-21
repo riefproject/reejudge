@@ -299,6 +299,9 @@ def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
 
     services_patch = (patches_dir / "local-docker-compose-services").read_text(encoding="utf-8")
     lms_settings_patch = (patches_dir / "openedx-lms-common-settings").read_text(encoding="utf-8")
+    caddy_patch = (patches_dir / "caddyfile-lms").read_text(encoding="utf-8")
+    assert "handle_path /oj-assets/*" in caddy_patch
+    assert "handle_path /oj/*" in caddy_patch
     assert services_patch.startswith("reejudge-redis:\n")
     assert "../plugins/reejudge/apps/redis/users.acl:" in services_patch
     assert "../../data/reejudge-redis:/data" in services_patch

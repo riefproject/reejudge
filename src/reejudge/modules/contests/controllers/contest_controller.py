@@ -42,6 +42,7 @@ class AdminCourseContestCreateController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Contests"],
         summary="Create a contest and attach course problems",
+        description="Creates a contest with optional freeze_time and problem alias mappings.",
         request=CreateContestRequestSerializer,
         responses={
             201: ContestResponseSerializer,
@@ -73,6 +74,7 @@ class AdminContestDetailController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Contests"],
         summary="Retrieve contest configuration and problem mappings",
+        description="Returns contest metadata, timing, freeze state, and attached problem aliases.",
         responses={
             200: ContestResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -88,6 +90,9 @@ class AdminContestDetailController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Contests"],
         summary="Update contest settings or problem aliases and invalidate scoreboard cache",
+        description=(
+            "Updates contest schedule, freeze_time, or problems and clears cached scoreboards."
+        ),
         request=UpdateContestRequestSerializer,
         responses={
             200: ContestResponseSerializer,
@@ -118,6 +123,7 @@ class CourseContestsListController(ReejudgeAPIView):
     @extend_schema(
         tags=["Contests"],
         summary="List contests registered for a course",
+        description="Lists all contests configured for the specified course.",
         responses={
             200: ContestListResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -148,6 +154,10 @@ class ContestLeaderboardController(ReejudgeAPIView):
     @extend_schema(
         tags=["Contests"],
         summary="Get ICPC or IOI contest leaderboard (automatic freeze_time and Redis cache)",
+        description=(
+            "Returns the ranked ICPC or IOI contest leaderboard, applying freeze_time "
+            "for non-staff learners and caching results in Redis."
+        ),
         responses={
             200: LeaderboardResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
