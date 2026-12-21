@@ -86,6 +86,7 @@ def leaderboard_from_cache_dict(raw: dict[str, Any]) -> LeaderboardDTO:
             total_score=float(r["total_score"]),
             last_accepted_at=_parse_iso(r.get("last_accepted_at")),
             last_affecting_at=_parse_iso(r.get("last_affecting_at")),
+            is_virtual=bool(r.get("is_virtual", False)),
             problem_cells=tuple(
                 LeaderboardProblemCellDTO(
                     problem_id=int(c["problem_id"]),

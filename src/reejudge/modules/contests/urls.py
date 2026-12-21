@@ -6,6 +6,8 @@ from reejudge.modules.contests.controllers import (
     AdminContestDetailController,
     AdminCourseContestCreateController,
     ContestLeaderboardController,
+    ContestVirtualMeController,
+    ContestVirtualStartController,
     CourseContestsListController,
 )
 
@@ -29,5 +31,15 @@ urlpatterns = [
         "courses/<str:course_id>/contests/<int:contest_id>/leaderboard/",
         ContestLeaderboardController.as_view(),
         name="reejudge-contest-leaderboard",
+    ),
+    path(
+        "courses/<str:course_id>/contests/<int:contest_id>/virtual/start/",
+        ContestVirtualStartController.as_view(),
+        name="reejudge-contest-virtual-start",
+    ),
+    path(
+        "courses/<str:course_id>/contests/<int:contest_id>/virtual/me/",
+        ContestVirtualMeController.as_view(),
+        name="reejudge-contest-virtual-me",
     ),
 ]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -19,6 +19,7 @@ from reejudge.modules.contests.controllers.requests import (
 from reejudge.modules.contests.controllers.responses import (
     ContestListResponseSerializer,
     ContestResponseSerializer,
+    ContestVirtualSessionResponseSerializer,
     LeaderboardResponseSerializer,
 )
 from reejudge.modules.contests.controllers.samples import (
@@ -158,6 +159,14 @@ class ContestLeaderboardController(ReejudgeAPIView):
             "Returns the ranked ICPC or IOI contest leaderboard, applying freeze_time "
             "for non-staff learners and caching results in Redis."
         ),
+        parameters=[
+            OpenApiParameter(
+                name="mode",
+                type=str,
+                required=False,
+                description="Scoreboard mode: OFFICIAL (default) or VIRTUAL.",
+            ),
+        ],
         responses={
             200: LeaderboardResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -168,9 +177,82 @@ class ContestLeaderboardController(ReejudgeAPIView):
     )
     def get(self, request: Request, course_id: str, contest_id: int) -> Response:
         is_staff = self.access_port.is_course_staff(request.user, course_id)
+        mode = str(request.query_params.get("mode", "OFFICIAL"))
         board = self._service.get_leaderboard(
             course_id=course_id,
             contest_id=contest_id,
             is_staff=is_staff,
+            mode=mode,
+            user_id=getattr(request.user, "id", None),
         )
         return Response(LeaderboardResponseSerializer(board).data, status=status.HTTP_200_OK)
+
+
+class ContestVirtualStartController(ReejudgeAPIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Start or resume a personal virtual contest session",
+        description="Starts a timed virtual contest session after the official contest has ended.",
+        request=None,
+        responses={
+            201: ContestVirtualSessionResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, course_id: str, contest_id: int) -> Response:
+        session = self._service.start_virtual_session(
+            course_id=course_id,
+            contest_id=contest_id,
+            user_id=int(request.user.id),
+        )
+        return Response(
+            ContestVirtualSessionResponseSerializer(session).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ContestVirtualMeController(ReejudgeAPIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        return str(self.kwargs.get("course_id", ""))
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Get current user's virtual contest session",
+        description="Returns start and end timestamps for the user's active virtual contest.",
+        responses={
+            200: ContestVirtualSessionResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, course_id: str, contest_id: int) -> Response:
+        session = self._service.get_my_virtual_session(
+            course_id=course_id,
+            contest_id=contest_id,
+            user_id=int(request.user.id),
+        )
+        return Response(
+            ContestVirtualSessionResponseSerializer(session).data,
+            status=status.HTTP_200_OK,
+        )

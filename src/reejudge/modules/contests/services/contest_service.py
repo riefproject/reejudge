@@ -17,12 +17,19 @@ from reejudge.modules.contests.dtos.contest_dto import (
     LeaderboardDTO,
     UpdateContestInputDTO,
 )
+from reejudge.modules.contests.dtos.contest_v2_dto import ContestVirtualSessionDTO
 from reejudge.modules.contests.helpers.leaderboard_helper import (
     compute_leaderboard,
     leaderboard_from_cache_dict,
     resolve_scoreboard_view,
 )
+from reejudge.modules.contests.helpers.virtual_scoreboard_helper import (
+    build_virtual_ghost_leaderboard,
+)
 from reejudge.modules.contests.repositories.contest_repository import ContestRepository
+from reejudge.modules.contests.repositories.contest_v2_repository import (
+    ContestVirtualSessionRepository,
+)
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
 from reejudge.modules.problems.repositories.problem_config_repository import (
     ProblemConfigRepository,
@@ -37,10 +44,12 @@ class ContestService:
         self,
         *,
         contest_repo: ContestRepository | None = None,
+        virtual_repo: ContestVirtualSessionRepository | None = None,
         problem_repo: ProblemConfigRepositoryPort | None = None,
         scoreboard_cache: ScoreboardCachePort | None = None,
     ) -> None:
         self._contest_repo = contest_repo or ContestRepository()
+        self._virtual_repo = virtual_repo or ContestVirtualSessionRepository()
         self._problem_repo: ProblemConfigRepositoryPort = (
             problem_repo if problem_repo is not None else ProblemConfigRepository()
         )
@@ -105,6 +114,51 @@ class ContestService:
         self._safe_invalidate_cache(updated.id)
         return updated
 
+    def start_virtual_session(
+        self,
+        *,
+        course_id: str,
+        contest_id: int,
+        user_id: int,
+        now: datetime | None = None,
+    ) -> ContestVirtualSessionDTO:
+        contest = self._require_course_contest(course_id, contest_id)
+        if not contest.allow_virtual:
+            raise InvalidPayloadError(
+                "Virtual contest mode is not enabled for this contest.",
+                details={"contest_id": contest_id},
+            )
+        current_time = now or utc_now()
+        if current_time < contest.end_time:
+            raise InvalidPayloadError(
+                "Virtual contest can only be started after the official contest ends.",
+                details={"contest_id": contest_id},
+            )
+        duration = contest.end_time - contest.start_time
+        session, _ = self._virtual_repo.get_or_create_session(
+            contest_id=contest.id,
+            user_id=user_id,
+            started_at=current_time,
+            ends_at=current_time + duration,
+        )
+        return session
+
+    def get_my_virtual_session(
+        self,
+        *,
+        course_id: str,
+        contest_id: int,
+        user_id: int,
+    ) -> ContestVirtualSessionDTO:
+        self._require_course_contest(course_id, contest_id)
+        session = self._virtual_repo.get_for_user(contest_id, user_id)
+        if session is None:
+            raise ResourceNotFoundError(
+                "Virtual contest session not found for current user.",
+                details={"contest_id": contest_id},
+            )
+        return session
+
     def get_leaderboard(
         self,
         *,
@@ -112,15 +166,34 @@ class ContestService:
         contest_id: int,
         is_staff: bool,
         now: datetime | None = None,
+        mode: str = "OFFICIAL",
+        user_id: int | None = None,
     ) -> LeaderboardDTO:
-        contest = self.get_contest(contest_id)
-        if contest.course_id != course_id:
-            raise ResourceNotFoundError(
-                "Contest not found in this course.",
-                details={"course_id": course_id, "contest_id": contest_id},
-            )
-
+        contest = self._require_course_contest(course_id, contest_id)
         current_time = now or utc_now()
+
+        if mode.upper() == "VIRTUAL":
+            if user_id is None:
+                raise InvalidPayloadError("User identity is required for virtual leaderboard.")
+            session = self.get_my_virtual_session(
+                course_id=course_id,
+                contest_id=contest_id,
+                user_id=user_id,
+            )
+            official = self._contest_repo.list_contest_submissions_for_leaderboard(contest)
+            virtual_subs = self._contest_repo.list_user_submissions_in_window(
+                contest,
+                user_id=user_id,
+                start_at=session.started_at,
+                end_at=session.ends_at,
+            )
+            return build_virtual_ghost_leaderboard(
+                contest=contest,
+                official_submissions=official,
+                virtual_session=session,
+                virtual_submissions=virtual_subs,
+                now=current_time,
+            )
         view = resolve_scoreboard_view(
             freeze_time=contest.freeze_time,
             now=current_time,
@@ -150,6 +223,15 @@ class ContestService:
             ttl_sec=DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
         )
         return leaderboard
+
+    def _require_course_contest(self, course_id: str, contest_id: int) -> ContestDTO:
+        contest = self.get_contest(contest_id)
+        if contest.course_id != course_id:
+            raise ResourceNotFoundError(
+                "Contest not found in this course.",
+                details={"course_id": course_id, "contest_id": contest_id},
+            )
+        return contest
 
     def _validate_contest_problems(
         self,

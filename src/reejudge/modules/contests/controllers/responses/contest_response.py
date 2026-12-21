@@ -18,7 +18,9 @@ class ContestResponseSerializer(serializers.Serializer):
     start_time = serializers.DateTimeField()
     end_time = serializers.DateTimeField()
     freeze_time = serializers.DateTimeField(allow_null=True)
+    unfrozen_at = serializers.DateTimeField(allow_null=True)
     wrong_submission_penalty_minutes = serializers.IntegerField()
+    allow_virtual = serializers.BooleanField()
     is_active = serializers.BooleanField()
     created_at = serializers.DateTimeField()
     problems = ContestProblemItemResponseSerializer(many=True)
@@ -44,6 +46,7 @@ class LeaderboardRowResponseSerializer(serializers.Serializer):
     total_accepted = serializers.IntegerField()
     total_penalty = serializers.IntegerField()
     total_score = serializers.FloatField()
+    is_virtual = serializers.BooleanField(default=False)
     last_accepted_at = serializers.DateTimeField(allow_null=True)
     last_affecting_at = serializers.DateTimeField(allow_null=True)
     problem_cells = LeaderboardProblemCellResponseSerializer(many=True)
@@ -59,3 +62,12 @@ class LeaderboardResponseSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
     problems = ContestProblemItemResponseSerializer(many=True)
     rows = LeaderboardRowResponseSerializer(many=True)
+
+
+class ContestVirtualSessionResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    contest_id = serializers.IntegerField()
+    user_id = serializers.IntegerField()
+    started_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    created_at = serializers.DateTimeField()

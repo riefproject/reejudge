@@ -128,24 +128,32 @@ class ContestRepository:
         if before_time is not None:
             qs = qs.filter(submitted_at__lt=before_time)
         qs = qs.order_by("submitted_at", "id")
+        return _to_submission_rows(qs)
 
-        rows: list[ContestSubmissionRowDTO] = []
-        for sub in qs:
-            run = sub.latest_grading_run
-            if run is None:
-                continue
-            rows.append(
-                ContestSubmissionRowDTO(
-                    submission_id=sub.id,
-                    problem_id=sub.problem_id,
-                    user_id=sub.user_id,
-                    submitted_at=sub.submitted_at,
-                    status=run.status,
-                    verdict=run.verdict,
-                    raw_score=run.raw_score,
-                )
+    def list_user_submissions_in_window(
+        self,
+        contest: ContestDTO,
+        *,
+        user_id: int,
+        start_at: datetime,
+        end_at: datetime,
+    ) -> list[ContestSubmissionRowDTO]:
+        problem_ids = [p.problem_id for p in contest.problems]
+        if not problem_ids:
+            return []
+        qs = (
+            Submission.objects.for_course(contest.course_id)
+            .with_latest_run()
+            .filter(
+                user_id=user_id,
+                problem_id__in=problem_ids,
+                is_staff_submission=False,
+                submitted_at__gte=start_at,
+                submitted_at__lte=end_at,
             )
-        return rows
+            .order_by("submitted_at", "id")
+        )
+        return _to_submission_rows(qs)
 
 
 class ContestDeadlineResolver:
@@ -167,6 +175,26 @@ class ContestDeadlineResolver:
             .values_list("contest_id", flat=True)
             .distinct()
         )
+
+
+def _to_submission_rows(qs: object) -> list[ContestSubmissionRowDTO]:
+    rows: list[ContestSubmissionRowDTO] = []
+    for sub in qs:  # type: ignore[attr-defined]
+        run = sub.latest_grading_run
+        if run is None:
+            continue
+        rows.append(
+            ContestSubmissionRowDTO(
+                submission_id=sub.id,
+                problem_id=sub.problem_id,
+                user_id=sub.user_id,
+                submitted_at=sub.submitted_at,
+                status=run.status,
+                verdict=run.verdict,
+                raw_score=run.raw_score,
+            )
+        )
+    return rows
 
 
 def _replace_problem_links(

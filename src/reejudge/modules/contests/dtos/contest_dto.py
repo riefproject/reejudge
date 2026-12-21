@@ -109,6 +109,7 @@ class LeaderboardRowDTO:
     last_accepted_at: datetime | None
     last_affecting_at: datetime | None
     problem_cells: tuple[LeaderboardProblemCellDTO, ...]
+    is_virtual: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +118,7 @@ class LeaderboardRowDTO:
             "total_accepted": self.total_accepted,
             "total_penalty": self.total_penalty,
             "total_score": self.total_score,
+            "is_virtual": self.is_virtual,
             "last_accepted_at": (
                 self.last_accepted_at.isoformat() if self.last_accepted_at is not None else None
             ),
