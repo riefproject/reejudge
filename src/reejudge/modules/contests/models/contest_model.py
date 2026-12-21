@@ -18,7 +18,9 @@ class Contest(models.Model):
     start_time = models.DateTimeField()
     end_time = models.DateTimeField()
     freeze_time = models.DateTimeField(null=True, blank=True)
+    unfrozen_at = models.DateTimeField(null=True, blank=True)
     wrong_submission_penalty_minutes = models.IntegerField(default=20)
+    allow_virtual = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=utc_now)
 

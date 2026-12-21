@@ -40,7 +40,9 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
         start_time=contest.start_time,
         end_time=contest.end_time,
         freeze_time=contest.freeze_time,
+        unfrozen_at=contest.unfrozen_at,
         wrong_submission_penalty_minutes=contest.wrong_submission_penalty_minutes,
+        allow_virtual=contest.allow_virtual,
         is_active=contest.is_active,
         created_at=contest.created_at,
         problems=problems,
@@ -66,6 +68,7 @@ class ContestRepository:
                 end_time=dto.end_time,
                 freeze_time=dto.freeze_time,
                 wrong_submission_penalty_minutes=dto.wrong_submission_penalty_minutes,
+                allow_virtual=dto.allow_virtual,
                 is_active=dto.is_active,
             )
             _replace_problem_links(contest.id, dto.problems)
@@ -86,6 +89,7 @@ class ContestRepository:
                 "end_time",
                 "freeze_time",
                 "wrong_submission_penalty_minutes",
+                "allow_virtual",
                 "is_active",
             ):
                 val = getattr(dto, field_name)
