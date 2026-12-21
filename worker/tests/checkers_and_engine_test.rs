@@ -422,3 +422,83 @@ async fn output_only_engine_grades_json_outputs_and_handles_missing_cases() {
         Verdict::Wa
     );
 }
+
+#[tokio::test]
+async fn functional_engine_grades_python_grader_and_custom_run() {
+    let work_tmp = TempDir::new().expect("temp dir");
+    let bundle_dir = work_tmp.path().join("bundle");
+    let grader_dir = bundle_dir.join("grader").join("py312");
+    fs::create_dir_all(&grader_dir).expect("mkdir");
+    fs::write(
+        grader_dir.join("grader.py"),
+        b"import sys\nfrom main import solve\na, b = map(int, sys.stdin.read().split())\nprint(solve(a, b))\n",
+    )
+    .expect("grader");
+    fs::write(bundle_dir.join("f_1.in"), b"3 4\n").expect("in");
+    fs::write(bundle_dir.join("f_1.out"), b"7\n").expect("out");
+
+    let mut graders = HashMap::new();
+    graders.insert(
+        LanguageCode::Py312,
+        vec!["grader/py312/grader.py".to_string()],
+    );
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Functional,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "f_1.in".into(),
+                output: "f_1.out".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+        graders,
+    };
+
+    let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));
+    let engine = BatchEngine::new(factory, test_languages(), PathBuf::from("/nonexistent-pch"));
+
+    let req = GradeRequest {
+        language: LanguageCode::Py312,
+        source_code: "def solve(a, b):\n    return a + b\n".into(),
+        limits: default_limits(),
+        scoring: JobScoring {
+            style: ScoringStyle::Ioi,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir: bundle_dir.clone(),
+        manifest: manifest.clone(),
+    };
+
+    let out = engine
+        .grade_functional(0, &req)
+        .await
+        .expect("functional grade");
+    assert_eq!(out.verdict, Verdict::Ac);
+    assert_eq!(out.raw_score, 100.0);
+
+    let crun = engine
+        .run_functional_custom(
+            0,
+            &bundle_dir,
+            &manifest,
+            &CustomRunRequest {
+                language: LanguageCode::Py312,
+                source_code: "def solve(a, b):\n    return a * b\n".into(),
+                custom_input: "6 7\n".into(),
+                limits: default_limits(),
+            },
+        )
+        .await
+        .expect("functional custom run");
+    assert_eq!(crun.verdict, Verdict::Ok);
+    assert_eq!(crun.result.stdout_text.trim(), "42");
+}

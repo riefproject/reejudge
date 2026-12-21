@@ -146,6 +146,15 @@ class CustomRunService:
                 self._safe_release_slot(dto.user_id, job_id)
             raise
 
+        bundle_sha256: str | None = None
+        if (
+            problem.grading_type == ProblemGradingType.FUNCTIONAL.value
+            and problem.active_bundle_id is not None
+        ):
+            bundle = self._bundle_repo.get_by_id(problem.active_bundle_id)
+            if bundle is not None:
+                bundle_sha256 = bundle.sha256
+
         priority = determine_submit_priority(problem_mode=problem.mode, is_custom_run=True)
         payload = build_custom_run_job_message(
             job_id=job_id,
@@ -155,6 +164,7 @@ class CustomRunService:
             source_code=dto.source_code,
             custom_input=dto.custom_input,
             enqueued_at_ms=utc_now_ms(),
+            bundle_sha256=bundle_sha256,
         )
         try:
             msg_id = self._broker.enqueue_job(priority, payload)

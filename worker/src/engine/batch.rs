@@ -47,10 +47,10 @@ pub struct GradeOutcome {
 }
 
 #[derive(Default)]
-struct RunMetrics {
-    max_time_ms: u64,
-    max_memory_kb: u64,
-    execution_ms: u64,
+pub(crate) struct RunMetrics {
+    pub(crate) max_time_ms: u64,
+    pub(crate) max_memory_kb: u64,
+    pub(crate) execution_ms: u64,
 }
 
 pub struct BatchEngine {
@@ -104,6 +104,7 @@ impl BatchEngine {
             checker: &checker,
             run_spec: &run_spec,
             executable_filename: &profile.executable_filename,
+            keep_filenames: &[&profile.executable_filename],
             bundle_dir: &req.bundle_dir,
         };
 
@@ -183,6 +184,40 @@ impl BatchEngine {
         .await
     }
 
+    pub async fn grade_functional(
+        &self,
+        slot_index: u32,
+        req: &GradeRequest,
+    ) -> Result<GradeOutcome, WorkerError> {
+        crate::engine::functional::grade_functional(
+            &self.sandbox_factory,
+            &self.languages,
+            &self.compiler,
+            slot_index,
+            req,
+        )
+        .await
+    }
+
+    pub async fn run_functional_custom(
+        &self,
+        slot_index: u32,
+        bundle_dir: &Path,
+        manifest: &BundleManifest,
+        req: &CustomRunRequest,
+    ) -> Result<CustomRunOutcome, WorkerError> {
+        crate::engine::functional::run_functional_custom(
+            &self.sandbox_factory,
+            &self.languages,
+            &self.compiler,
+            slot_index,
+            bundle_dir,
+            manifest,
+            req,
+        )
+        .await
+    }
+
     fn prepare_execute_box(
         &self,
         slot_index: u32,
@@ -196,7 +231,7 @@ impl BatchEngine {
     }
 }
 
-fn compile_error_outcome(compiled: CompileOutcome) -> GradeOutcome {
+pub(crate) fn compile_error_outcome(compiled: CompileOutcome) -> GradeOutcome {
     GradeOutcome {
         verdict: Verdict::Ce,
         raw_score: 0.0,
@@ -297,16 +332,17 @@ impl ActiveChecker {
     }
 }
 
-struct EvaluationContext<'a> {
-    exec_box: &'a dyn Sandbox,
-    checker: &'a ActiveChecker,
-    run_spec: &'a SandboxRunSpec,
-    executable_filename: &'a str,
-    bundle_dir: &'a Path,
+pub(crate) struct EvaluationContext<'a> {
+    pub(crate) exec_box: &'a dyn Sandbox,
+    pub(crate) checker: &'a ActiveChecker,
+    pub(crate) run_spec: &'a SandboxRunSpec,
+    pub(crate) executable_filename: &'a str,
+    pub(crate) keep_filenames: &'a [&'a str],
+    pub(crate) bundle_dir: &'a Path,
 }
 
 impl EvaluationContext<'_> {
-    async fn evaluate_group(
+    pub(crate) async fn evaluate_group(
         &self,
         group: &ManifestTestGroup,
         failed_subtasks: &mut HashSet<i32>,
@@ -342,8 +378,8 @@ impl EvaluationContext<'_> {
         tc: &ManifestTestCase,
         metrics: &mut RunMetrics,
     ) -> Result<TestCaseResult, WorkerError> {
-        self.exec_box
-            .remove_all_files_except(&[self.executable_filename])?;
+        self.exec_box.remove_all_files_except(self.keep_filenames)?;
+        let _ = self.executable_filename;
         let input_bytes = fs::read(self.bundle_dir.join(&tc.input))?;
         let expected_bytes = fs::read(self.bundle_dir.join(&tc.output))?;
         self.exec_box.write_file(STDIN_FILENAME, &input_bytes)?;

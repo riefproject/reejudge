@@ -133,6 +133,7 @@ impl JobDispatcher {
         };
         let outcome = match msg.grading_type.as_str() {
             "BLACKBOX_OUTPUT_ONLY" => self.engine.grade_output_only(slot_index, &req).await?,
+            "BLACKBOX_FUNCTIONAL" => self.engine.grade_functional(slot_index, &req).await?,
             _ => self.engine.grade_submission(slot_index, &req).await?,
         };
         let telemetry = self.build_telemetry(
@@ -166,7 +167,21 @@ impl JobDispatcher {
             custom_input: msg.custom_input.clone().unwrap_or_default(),
             limits: msg.limits.clone(),
         };
-        let outcome = self.engine.run_custom(slot_index, &req).await?;
+        let outcome = if msg.grading_type == "BLACKBOX_FUNCTIONAL" {
+            let sha256 = msg.bundle_sha256.as_deref().ok_or_else(|| {
+                WorkerError::InvalidInput("FUNCTIONAL custom run missing bundle_sha256".into())
+            })?;
+            let bundle_dir = self
+                .bundle_store
+                .ensure_bundle(msg.problem_id, sha256)
+                .await?;
+            let manifest = load_bundle_manifest(&bundle_dir)?;
+            self.engine
+                .run_functional_custom(slot_index, &bundle_dir, &manifest, &req)
+                .await?
+        } else {
+            self.engine.run_custom(slot_index, &req).await?
+        };
         let telemetry = self.build_telemetry(
             msg,
             picked_up_at_ms,

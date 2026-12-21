@@ -80,8 +80,14 @@ def build_custom_run_job_message(
     source_code: str,
     custom_input: str,
     enqueued_at_ms: int,
+    bundle_sha256: str | None = None,
 ) -> dict[str, Any]:
     effective_tl = min(problem.time_limit_ms, DEFAULT_CUSTOM_RUN_MAX_TIME_LIMIT_MS)
+    grading_type = (
+        _PROBLEM_TO_JOB_GRADING_TYPE.get(problem.grading_type, GRADING_TYPE_BLACKBOX_BATCH)
+        if bundle_sha256 is not None
+        else GRADING_TYPE_BLACKBOX_BATCH
+    )
     return {
         "schema_version": GRADING_JOB_SCHEMA_VERSION,
         "job_id": job_id,
@@ -90,12 +96,9 @@ def build_custom_run_job_message(
         "grading_run_id": None,
         "custom_run_id": custom_run_id,
         "bundle_id": None,
-        "grading_type": _PROBLEM_TO_JOB_GRADING_TYPE.get(
-            problem.grading_type,
-            GRADING_TYPE_BLACKBOX_BATCH,
-        ),
+        "grading_type": grading_type,
         "problem_id": problem.id,
-        "bundle_sha256": None,
+        "bundle_sha256": bundle_sha256,
         "language": language,
         "source_code": source_code,
         "custom_input": custom_input,

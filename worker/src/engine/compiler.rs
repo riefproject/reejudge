@@ -45,10 +45,30 @@ impl SolutionCompiler {
         source_code: &str,
         limits: &JobLimits,
     ) -> Result<CompileOutcome, WorkerError> {
+        self.compile_with_support_files(slot_index, profile, source_code, &[], limits)
+            .await
+    }
+
+    pub async fn compile_with_support_files(
+        &self,
+        slot_index: u32,
+        profile: &LanguageProfile,
+        source_code: &str,
+        support_files: &[(String, Vec<u8>)],
+        limits: &JobLimits,
+    ) -> Result<CompileOutcome, WorkerError> {
         let compile_box = self.sandbox_factory.create_box(slot_index)?;
+        for (name, bytes) in support_files {
+            compile_box.write_file(name, bytes)?;
+        }
         compile_box.write_file(&profile.source_filename, source_code.as_bytes())?;
 
-        let (spec, pch_used) = self.build_compile_spec(profile, limits);
+        let extra_sources: Vec<String> = support_files
+            .iter()
+            .map(|(name, _)| name.clone())
+            .filter(|name| is_compilable_source_file(name, &profile.source_filename))
+            .collect();
+        let (spec, pch_used) = self.build_compile_spec(profile, &extra_sources, limits);
         let started = Instant::now();
         let out = compile_box.run(&spec).await?;
         let compile_ms = started.elapsed().as_millis() as u64;
@@ -77,6 +97,7 @@ impl SolutionCompiler {
     fn build_compile_spec(
         &self,
         profile: &LanguageProfile,
+        extra_sources: &[String],
         limits: &JobLimits,
     ) -> (SandboxRunSpec, bool) {
         let mut command = vec![profile.compiler.clone()];
@@ -94,6 +115,7 @@ impl SolutionCompiler {
             &profile.source_filename,
             &profile.executable_filename,
         ));
+        command.extend(extra_sources.iter().cloned());
 
         let spec = SandboxRunSpec {
             command,
@@ -161,6 +183,17 @@ pub fn sorted_env_pairs(env_map: &HashMap<String, String>) -> Vec<(String, Strin
         .collect();
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
     pairs
+}
+
+fn is_compilable_source_file(filename: &str, primary_source: &str) -> bool {
+    if filename == primary_source {
+        return false;
+    }
+    filename.ends_with(".c")
+        || filename.ends_with(".cpp")
+        || filename.ends_with(".cc")
+        || filename.ends_with(".java")
+        || filename.ends_with(".go")
 }
 
 fn format_compile_log(stdout: &str, stderr: &str) -> String {
