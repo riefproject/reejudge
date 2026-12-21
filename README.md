@@ -16,7 +16,7 @@ External Online Judge plugin and isolated grading subsystem for **Open edX (`rel
    - Dedicated Redis 7 instance (`AOF`, `noeviction`, least-privilege ACL users `oj_host` and `oj_worker`), isolated from Tutor's host Redis.
    - Priority streams (`oj:jobs:high`, `oj:jobs:normal`, `oj:jobs:low`), reply stream (`oj:results`), dead-letter queue (`oj:jobs:dlq`), atomic Lua ZSET pending-slot guard (`oj:pending:user:{user_id}`), status cache (`oj:status_cache:{job_id}`), and scoreboard cache (`oj:scoreboard:{contest_id}:{OFFICIAL|FROZEN}`).
 3. **Isolated Grader Worker (`worker/` — Rust + Tokio + Linux `isolate >= v2.0`)**:
-   - Executes untrusted `C`, `C++20`, and `Python 3.12` code inside Linux `isolate` (`cgroups v2`, `--cg`, `--cg-mem`, stack limit `-k`, extra-time grace `-x0.5`, outbound network disabled).
+   - Executes untrusted `C`, `C++20`, `Python 3.12`, `Java 21`, `Node.js 22`, `Go 1.24`, and `Rust` code inside Linux `isolate` (`cgroups v2`, `--cg`, `--cg-mem`, stack limit `-k`, extra-time grace `-x0.5`, outbound network disabled).
    - Precompiled `C++20` header (`bits/stdc++.h.gch`) verified with `-H`, Single-Flight HMAC-authenticated bundle cache with LRU quota, native streaming diff & float-epsilon checkers, isolated Custom Checker (`C++20`/`Python 3.12`), and `FakeSandbox` for native macOS development tests.
 
 ---

@@ -271,3 +271,65 @@ fn isolate_linux_idle_rss_under_30mb() {
         .expect("VmRSS entry");
     assert!(rss_kb < 30_720, "expected RSS < 30 MB, got {rss_kb} KB");
 }
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and all 7 language toolchains"]
+async fn isolate_linux_grades_java21_node22_go124_and_rust() {
+    let langs = linux_languages();
+    let factory: Arc<dyn SandboxFactory> = Arc::new(IsolateSandboxFactory::new(40));
+    let engine = BatchEngine::new(factory, langs, PathBuf::from(LINUX_PCH_DIR));
+
+    let samples: [(LanguageCode, &str, &str); 4] = [
+        (
+            LanguageCode::Java21,
+            "import java.util.*;\npublic class Main { public static void main(String[] a) { Scanner s=new Scanner(System.in); System.out.println(s.nextInt()+s.nextInt()); } }\n",
+            "public class Main { broken(",
+        ),
+        (
+            LanguageCode::Node22,
+            "const fs=require('fs');const [a,b]=fs.readFileSync(0,'utf8').trim().split(/\\s+/).map(Number);console.log(a+b);\n",
+            "function broken( {",
+        ),
+        (
+            LanguageCode::Go124,
+            "package main\nimport \"fmt\"\nfunc main(){var a,b int;fmt.Scan(&a,&b);fmt.Println(a+b)}\n",
+            "package main\nfunc main(){ broken(",
+        ),
+        (
+            LanguageCode::Rust,
+            "use std::io;\nfn main(){let mut s=String::new();io::stdin().read_line(&mut s).unwrap();let v:Vec<i64>=s.split_whitespace().map(|x|x.parse().unwrap()).collect();println!(\"{}\",v[0]+v[1]);}\n",
+            "fn main(){ let x: = ; }",
+        ),
+    ];
+
+    for (language, ac_code, ce_code) in samples {
+        let ok_out = engine
+            .run_custom(
+                0,
+                &CustomRunRequest {
+                    language,
+                    source_code: ac_code.to_string(),
+                    custom_input: "12 30\n".to_string(),
+                    limits: limits(4000, 262_144),
+                },
+            )
+            .await
+            .expect("custom run ac");
+        assert_eq!(ok_out.verdict, Verdict::Ok, "expected OK for {language:?}");
+        assert_eq!(ok_out.result.stdout_text.trim(), "42");
+
+        let ce_out = engine
+            .run_custom(
+                0,
+                &CustomRunRequest {
+                    language,
+                    source_code: ce_code.to_string(),
+                    custom_input: String::new(),
+                    limits: limits(4000, 262_144),
+                },
+            )
+            .await
+            .expect("custom run ce");
+        assert_eq!(ce_out.verdict, Verdict::Ce, "expected CE for {language:?}");
+    }
+}
