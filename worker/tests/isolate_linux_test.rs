@@ -335,3 +335,90 @@ async fn isolate_linux_grades_java21_node22_go124_and_rust() {
         assert_eq!(ce_out.verdict, Verdict::Ce, "expected CE for {language:?}");
     }
 }
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_functional_cpp20_grades_ac_wa_and_ce() {
+    let temp = TempDir::new().expect("tempdir");
+    let bundle_dir = temp.path().join("bundle");
+    let grader_dir = bundle_dir.join("grader").join("cpp20");
+    fs::create_dir_all(&grader_dir).expect("grader dir");
+    fs::write(grader_dir.join("sum.h"), b"int add(int a, int b);\n").expect("write sum.h");
+    fs::write(
+        grader_dir.join("grader.cpp"),
+        b"#include <iostream>\n#include \"sum.h\"\nint main(){int a,b;std::cin>>a>>b;std::cout<<add(a,b)<<'\\n';}\n",
+    )
+    .expect("write grader.cpp");
+    fs::write(bundle_dir.join("p_1.in"), b"20 22\n").expect("write in");
+    fs::write(bundle_dir.join("p_1.out"), b"42\n").expect("write out");
+
+    let mut graders = HashMap::new();
+    graders.insert(
+        LanguageCode::Cpp20,
+        vec![
+            "grader/cpp20/sum.h".to_string(),
+            "grader/cpp20/grader.cpp".to_string(),
+        ],
+    );
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Functional,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "p_1.in".into(),
+                output: "p_1.out".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+        graders,
+    };
+
+    let langs = linux_languages();
+    let factory: Arc<dyn SandboxFactory> = Arc::new(IsolateSandboxFactory::new(50));
+    let engine = BatchEngine::new(factory, langs, PathBuf::from(LINUX_PCH_DIR));
+    let scoring = JobScoring {
+        style: ScoringStyle::Ioi,
+        max_score: 100.0,
+        checker_type: CheckerType::Diff,
+        float_epsilon: None,
+        checker_language: None,
+    };
+
+    let base_req = |source: &str| GradeRequest {
+        language: LanguageCode::Cpp20,
+        source_code: source.into(),
+        limits: limits(2000, 131_072),
+        scoring: scoring.clone(),
+        bundle_dir: bundle_dir.clone(),
+        manifest: manifest.clone(),
+    };
+
+    let ac = engine
+        .grade_functional(
+            0,
+            &base_req("#include \"sum.h\"\nint add(int a, int b){return a+b;}\n"),
+        )
+        .await
+        .expect("functional ac");
+    assert_eq!(ac.verdict, Verdict::Ac);
+
+    let wa = engine
+        .grade_functional(
+            0,
+            &base_req("#include \"sum.h\"\nint add(int a, int b){return a-b;}\n"),
+        )
+        .await
+        .expect("functional wa");
+    assert_eq!(wa.verdict, Verdict::Wa);
+
+    let ce = engine
+        .grade_functional(0, &base_req("int add( { broken"))
+        .await
+        .expect("functional ce");
+    assert_eq!(ce.verdict, Verdict::Ce);
+}

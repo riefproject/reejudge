@@ -82,6 +82,8 @@ Upload a `.zip` archive via `POST /api/reejudge/v1/admin/problems/{problem_id}/b
 | Sample (`TestGroup 0`) | `<slug>_sample_<idx>.in` & `.out` | Public samples exposed via `/samples/` and sample checks. |
 | Non-Subtask (`TestGroup -1`) | `<slug>_<idx>.in` & `.out` | Standard Batch (ICPC or IOI sum scoring). |
 | Subtask (`TestGroup 1..K`) | `<slug>_<subtask_id>_<idx>.in` & `.out` | IOI subtask mode (`MinAggregator` + skip-on-fail `SKP`). |
+| Functional Grader (optional) | `grader/<lang>/*` (`cpp20`, `c`, `py312`, etc.) | Marks problem as `FUNCTIONAL` (`grader/` files compiled/linked with contestant submission). |
+| Output-Only Input-Only (optional) | `<slug>_*.in` + `.out` with `grading_type=OUTPUT_ONLY` | Public `.in` downloadable via `/output-only-inputs/`; submissions send JSON map or ZIP of `.out` files. |
 | Custom Checker (optional) | `scorer.cpp` or `scorer.py` (root or `helpers/`) | Verified asynchronously via `VERIFY_CHECKER` (`oj:jobs:high`). |
 
 Archives are validated against Zip Bombs (streaming decompressed byte limit), Zip Slip (`../`), duplicate paths, and symlinks, repacked with canonical `manifest.json`, and stored immutably by SHA-256.
