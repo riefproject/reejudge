@@ -171,3 +171,23 @@ def test_build_manifest_supports_output_only_and_functional_graders() -> None:
 
     with pytest.raises(InvalidZipArchiveError):
         build_judgels_manifest(["p_1.in", "p_1.out"], grading_type="FUNCTIONAL")
+
+
+def test_build_manifest_detects_interactive_communicators() -> None:
+    inter = build_judgels_manifest(
+        ["p_1.in", "helpers/communicator.cpp"],
+        grading_type="INTERACTIVE",
+    )
+    assert inter["mode"] == "INTERACTIVE"
+    assert inter["communicator"] == {"path": "helpers/communicator.cpp", "language": "CPP20"}
+    assert inter["test_groups"][0]["test_cases"][0]["output"] == ""
+
+    inter_sub = build_judgels_manifest(
+        ["p_1_1.in", "communicator.py"],
+        grading_type="INTERACTIVE",
+    )
+    assert inter_sub["mode"] == "INTERACTIVE_WITH_SUBTASKS"
+    assert inter_sub["communicator"] == {"path": "communicator.py", "language": "PY312"}
+
+    with pytest.raises(InvalidZipArchiveError):
+        build_judgels_manifest(["p_1.in"], grading_type="INTERACTIVE")

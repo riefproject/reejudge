@@ -90,6 +90,7 @@ class GradingResultProcessor:
             JobKind.SUBMIT.value: self._process_submit,
             JobKind.CUSTOM_RUN.value: self._process_custom_run,
             JobKind.VERIFY_CHECKER.value: self._process_verify_checker,
+            JobKind.VERIFY_COMMUNICATOR.value: self._process_verify_checker,
         }
 
     def process_message(self, message: GradingResultMessageDTO) -> ProcessResultDTO:

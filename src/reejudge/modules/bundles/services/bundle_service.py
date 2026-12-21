@@ -42,10 +42,12 @@ from reejudge.modules.bundles.helpers.judgels_manifest_helper import (
     MANIFEST_FILENAME,
     build_judgels_manifest,
     extract_checker_language,
+    extract_communicator_language,
     repack_bundle_with_manifest,
 )
 from reejudge.modules.bundles.helpers.verify_checker_message_helper import (
     build_verify_checker_job_message,
+    build_verify_communicator_job_message,
 )
 from reejudge.modules.bundles.helpers.zip_security_helper import validate_zip_archive
 from reejudge.modules.bundles.interfaces.bundle_repository_interface import (
@@ -119,9 +121,11 @@ class BundleService:
             return self._handle_existing_bundle(problem, existing, bundle_bytes)
 
         checker_language = extract_checker_language(manifest)
+        communicator_language = extract_communicator_language(manifest)
+        verify_language = communicator_language or checker_language
         verification_status = (
             BundleVerificationStatus.VERIFYING.value
-            if checker_language is not None
+            if verify_language is not None
             else BundleVerificationStatus.READY.value
         )
         file_count = len({entry.path for entry in entries if entry.path != MANIFEST_FILENAME}) + 1
@@ -134,7 +138,7 @@ class BundleService:
             archive_size_bytes=len(bundle_bytes),
             file_count=file_count,
             manifest_json=manifest,
-            checker_language=checker_language,
+            checker_language=verify_language,
             verification_status=verification_status,
             uploaded_by_user_id=dto.uploaded_by_user_id,
         )
@@ -145,8 +149,32 @@ class BundleService:
             if is_active:
                 self._problem_repo.set_active_bundle(dto.problem_id, created.id)
 
-        if checker_language is not None:
-            self._enqueue_verify_checker(problem, created, checker_language)
+        if communicator_language is not None:
+            self._enqueue_verify_program(
+                created,
+                build_verify_communicator_job_message(
+                    job_id=str(uuid.uuid4()),
+                    bundle_id=created.id,
+                    problem=problem,
+                    bundle_sha256=created.sha256,
+                    communicator_language=communicator_language,
+                    enqueued_at_ms=utc_now_ms(),
+                ),
+                kind_label="VERIFY_COMMUNICATOR",
+            )
+        elif checker_language is not None:
+            self._enqueue_verify_program(
+                created,
+                build_verify_checker_job_message(
+                    job_id=str(uuid.uuid4()),
+                    bundle_id=created.id,
+                    problem=problem,
+                    bundle_sha256=created.sha256,
+                    checker_language=checker_language,
+                    enqueued_at_ms=utc_now_ms(),
+                ),
+                kind_label="VERIFY_CHECKER",
+            )
 
         return replace(created, is_active=is_active)
 
@@ -287,25 +315,19 @@ class BundleService:
             )
         )
 
-    def _enqueue_verify_checker(
+    def _enqueue_verify_program(
         self,
-        problem: ProblemConfigDTO,
         bundle: BundleDTO,
-        checker_language: str,
+        payload: dict[str, object],
+        *,
+        kind_label: str,
     ) -> None:
         broker: JobBrokerPort = self._broker or RedisStreamsBrokerClient()
-        payload = build_verify_checker_job_message(
-            job_id=str(uuid.uuid4()),
-            bundle_id=bundle.id,
-            problem=problem,
-            bundle_sha256=bundle.sha256,
-            checker_language=checker_language,
-            enqueued_at_ms=utc_now_ms(),
-        )
         try:
             broker.enqueue_job(JobPriority.HIGH, payload)
         except BrokerUnavailableError:
             logger.warning(
-                "Broker unavailable while enqueueing VERIFY_CHECKER bundle_id=%s",
+                "Broker unavailable while enqueueing %s bundle_id=%s",
+                kind_label,
                 bundle.id,
             )

@@ -26,6 +26,7 @@ pub enum JobKind {
     Submit,
     CustomRun,
     VerifyChecker,
+    VerifyCommunicator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -261,6 +262,8 @@ pub struct BundleManifest {
     pub subtasks: Vec<ManifestSubtask>,
     pub test_groups: Vec<ManifestTestGroup>,
     pub custom_scorer: Option<ManifestCustomScorer>,
+    #[serde(default)]
+    pub communicator: Option<ManifestCustomScorer>,
     #[serde(default)]
     pub graders: HashMap<LanguageCode, Vec<String>>,
 }

@@ -104,6 +104,9 @@ impl JobDispatcher {
                 self.execute_verify_checker(slot_index, msg, picked_up_at_ms)
                     .await
             }
+            JobKind::VerifyCommunicator => Err(WorkerError::InvalidInput(
+                "VERIFY_COMMUNICATOR engine not yet wired".into(),
+            )),
         }
     }
 
@@ -307,7 +310,9 @@ fn build_idempotency_key(msg: &GradingJobMessage) -> String {
             msg.grading_run_id.unwrap_or(0)
         ),
         JobKind::CustomRun => format!("custom:{}", msg.custom_run_id.unwrap_or(0)),
-        JobKind::VerifyChecker => format!("bundle:{}", msg.bundle_id.unwrap_or(0)),
+        JobKind::VerifyChecker | JobKind::VerifyCommunicator => {
+            format!("bundle:{}", msg.bundle_id.unwrap_or(0))
+        }
     }
 }
 

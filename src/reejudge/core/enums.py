@@ -52,6 +52,7 @@ class JobKind(StrEnum):
     SUBMIT = "SUBMIT"
     CUSTOM_RUN = "CUSTOM_RUN"
     VERIFY_CHECKER = "VERIFY_CHECKER"
+    VERIFY_COMMUNICATOR = "VERIFY_COMMUNICATOR"
 
 
 class JobPriority(StrEnum):

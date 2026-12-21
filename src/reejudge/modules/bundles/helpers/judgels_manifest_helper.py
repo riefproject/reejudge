@@ -22,6 +22,12 @@ _SCORER_LANGUAGES: dict[str, str] = {
     "scorer.py": LanguageCode.PY312.value,
     "helpers/scorer.py": LanguageCode.PY312.value,
 }
+_COMMUNICATOR_LANGUAGES: dict[str, str] = {
+    "communicator.cpp": LanguageCode.CPP20.value,
+    "helpers/communicator.cpp": LanguageCode.CPP20.value,
+    "communicator.py": LanguageCode.PY312.value,
+    "helpers/communicator.py": LanguageCode.PY312.value,
+}
 _GRADER_DIR_TO_LANGUAGE: dict[str, str] = {lang.value.lower(): lang.value for lang in LanguageCode}
 _MODE_TABLE: dict[tuple[str, bool], str] = {
     (ProblemGradingType.BATCH.value, False): "BATCH",
@@ -57,11 +63,16 @@ def _classify_testcase(path: str) -> tuple[int, int, str] | None:
     raise InvalidZipArchiveError("Test case filename is not recognized.", details={"entry": path})
 
 
-def _detect_custom_scorer(entries: list[str]) -> dict[str, str] | None:
-    found = [p for p in sorted(entries) if p in _SCORER_LANGUAGES]
+def _detect_helper_program(
+    entries: list[str],
+    language_map: dict[str, str],
+    error_message: str,
+    detail_key: str,
+) -> dict[str, str] | None:
+    found = [p for p in sorted(entries) if p in language_map]
     if len(found) > 1:
-        raise InvalidZipArchiveError("Multiple custom scorers found.", details={"scorers": found})
-    return {"path": found[0], "language": _SCORER_LANGUAGES[found[0]]} if found else None
+        raise InvalidZipArchiveError(error_message, details={detail_key: found})
+    return {"path": found[0], "language": language_map[found[0]]} if found else None
 
 
 def _detect_graders(entries: list[str]) -> dict[str, list[str]]:
@@ -129,16 +140,25 @@ def build_judgels_manifest(
             raise InvalidZipArchiveError("Duplicate test case index.", details={"entry": path})
         pair[ext] = path
 
-    scorer = _detect_custom_scorer(entries)
+    scorer = _detect_helper_program(
+        entries, _SCORER_LANGUAGES, "Multiple custom scorers found.", "scorers"
+    )
+    communicator = _detect_helper_program(
+        entries, _COMMUNICATOR_LANGUAGES, "Multiple communicators found.", "communicators"
+    )
     graders = _detect_graders(entries)
     allow_missing_output = (
         grading_type == ProblemGradingType.OUTPUT_ONLY.value and scorer is not None
-    )
+    ) or grading_type == ProblemGradingType.INTERACTIVE.value
     _validate_testcase_pairs(grouped, allow_missing_output=allow_missing_output)
 
     if grading_type == ProblemGradingType.FUNCTIONAL.value and not graders:
         raise InvalidZipArchiveError(
             "Functional problems require grader/<lang>/ files inside the ZIP archive."
+        )
+    if grading_type == ProblemGradingType.INTERACTIVE.value and communicator is None:
+        raise InvalidZipArchiveError(
+            "Interactive problems require communicator.cpp or communicator.py in the ZIP archive."
         )
 
     has_batch, subtask_ids = (-1 in grouped), sorted(gid for gid in grouped if gid > 0)
@@ -169,13 +189,22 @@ def build_judgels_manifest(
         "subtasks": _build_subtasks(subtask_ids, subtask_points) if subtask_ids else [],
         "test_groups": test_groups,
         "custom_scorer": scorer,
+        "communicator": communicator,
         "graders": graders,
     }
 
 
+def _extract_program_language(manifest: dict[str, Any], key: str) -> str | None:
+    prog = manifest.get(key)
+    return str(prog["language"]) if isinstance(prog, dict) and "language" in prog else None
+
+
 def extract_checker_language(manifest: dict[str, Any]) -> str | None:
-    scorer = manifest.get("custom_scorer")
-    return str(scorer["language"]) if isinstance(scorer, dict) and "language" in scorer else None
+    return _extract_program_language(manifest, "custom_scorer")
+
+
+def extract_communicator_language(manifest: dict[str, Any]) -> str | None:
+    return _extract_program_language(manifest, "communicator")
 
 
 def repack_bundle_with_manifest(
