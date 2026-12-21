@@ -18,6 +18,10 @@ from reejudge.modules.problems.helpers.score_masking_helper import (
     mask_verdict_payload,
     should_mask_correctness,
 )
+from reejudge.modules.problems.helpers.starter_code_helper import (
+    filter_starter_code_for_languages,
+    validate_and_normalize_starter_code,
+)
 
 __all__ = [
     "MAX_COMPLETION_THRESHOLD",
@@ -26,10 +30,12 @@ __all__ = [
     "MIN_COMPLETION_THRESHOLD",
     "MIN_MEMORY_LIMIT_KB",
     "MIN_TIME_LIMIT_MS",
+    "filter_starter_code_for_languages",
     "is_submission_late",
     "mask_verdict_payload",
     "resolve_effective_deadline",
     "should_mask_correctness",
     "to_problem_summary",
+    "validate_and_normalize_starter_code",
     "validate_problem_config_update",
 ]

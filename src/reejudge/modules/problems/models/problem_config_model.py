@@ -53,6 +53,7 @@ class ProblemConfig(models.Model):
     time_limit_ms = models.IntegerField(default=2000)
     memory_limit_kb = models.IntegerField(default=262144)
     allowed_languages = models.JSONField(default=default_allowed_languages)
+    starter_code = models.JSONField(default=dict, blank=True)
     max_score = models.FloatField(default=100.0)
     completion_threshold = models.FloatField(default=0.60)
     max_attempts = models.IntegerField(null=True, blank=True)

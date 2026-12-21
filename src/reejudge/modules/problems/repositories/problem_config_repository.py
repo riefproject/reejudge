@@ -17,6 +17,7 @@ _UPDATABLE_FIELDS = frozenset(
         "time_limit_ms",
         "memory_limit_kb",
         "allowed_languages",
+        "starter_code",
         "max_score",
         "completion_threshold",
         "max_attempts",
@@ -43,6 +44,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         time_limit_ms=instance.time_limit_ms,
         memory_limit_kb=instance.memory_limit_kb,
         allowed_languages=tuple(instance.allowed_languages),
+        starter_code=dict(instance.starter_code or {}),
         max_score=instance.max_score,
         completion_threshold=instance.completion_threshold,
         max_attempts=instance.max_attempts,
@@ -96,6 +98,8 @@ class ProblemConfigRepository:
                 continue
             if field_name == "allowed_languages" and isinstance(value, tuple):
                 value = list(value)
+            elif field_name == "starter_code" and isinstance(value, dict):
+                value = dict(value)
             setattr(instance, field_name, value)
             changed_fields.append(field_name)
 

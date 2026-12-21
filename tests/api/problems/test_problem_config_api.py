@@ -130,3 +130,76 @@ def test_swagger_schema_and_docs_endpoints() -> None:
 
     docs_resp = client.get("/api/reejudge/v1/docs/")
     assert docs_resp.status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_problem_config_starter_code_lifecycle_and_validation(
+    settings: object,
+) -> None:
+    settings.REEJUDGE_MAX_SOURCE_BYTES = 64  # type: ignore[attr-defined]
+    problem = _create_problem()
+    learner = User.objects.create_user(username="learner_sc", password="secret")
+    staff = User.objects.create_user(username="staff_sc", password="secret", is_staff=True)
+    admin_url = f"/api/reejudge/v1/admin/problems/{problem.id}/config/"
+    summary_url = "/api/reejudge/v1/problems/by-usage-key/"
+
+    client = APIClient()
+    client.force_authenticate(user=staff)
+
+    put_resp = client.put(
+        admin_url,
+        {
+            "allowed_languages": ["CPP20", "PY312"],
+            "starter_code": {
+                "C": "/* hidden by allowed_languages */",
+                "CPP20": "int main() {}\n",
+                "PY312": "print(1)\n",
+            },
+        },
+        format="json",
+    )
+    assert put_resp.status_code == 200
+    assert put_resp.json()["starter_code"] == {
+        "C": "/* hidden by allowed_languages */",
+        "CPP20": "int main() {}\n",
+        "PY312": "print(1)\n",
+    }
+
+    # Clear PY312 starter code by sending blank string.
+    clear_resp = client.put(
+        admin_url,
+        {
+            "starter_code": {
+                "C": "/* hidden by allowed_languages */",
+                "CPP20": "int main() {}\n",
+                "PY312": "",
+            },
+        },
+        format="json",
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["starter_code"] == {
+        "C": "/* hidden by allowed_languages */",
+        "CPP20": "int main() {}\n",
+    }
+
+    invalid_lang = client.put(
+        admin_url,
+        {"starter_code": {"RUST": "fn main() {}"}},
+        format="json",
+    )
+    assert invalid_lang.status_code == 400
+    assert invalid_lang.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+    oversized = client.put(
+        admin_url,
+        {"starter_code": {"CPP20": "x" * 65}},
+        format="json",
+    )
+    assert oversized.status_code == 400
+    assert oversized.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+    client.force_authenticate(user=learner)
+    summary_resp = client.get(summary_url, {"usage_key": problem.usage_key})
+    assert summary_resp.status_code == 200
+    assert summary_resp.json()["starter_code"] == {"CPP20": "int main() {}\n"}

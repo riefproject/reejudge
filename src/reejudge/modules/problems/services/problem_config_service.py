@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
+from django.conf import settings
+
+from reejudge.core.constants import DEFAULT_MAX_SOURCE_BYTES
 from reejudge.core.errors.exceptions import InvalidPayloadError, ResourceNotFoundError
+from reejudge.core.types import is_set
 from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemConfigDTO,
     ProblemSummaryDTO,
@@ -9,6 +15,9 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
 from reejudge.modules.problems.helpers.config_validation_helper import (
     to_problem_summary,
     validate_problem_config_update,
+)
+from reejudge.modules.problems.helpers.starter_code_helper import (
+    validate_and_normalize_starter_code,
 )
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
 from reejudge.modules.problems.repositories.problem_config_repository import (
@@ -55,8 +64,22 @@ class ProblemConfigService:
         dto: UpdateProblemConfigDTO,
     ) -> ProblemConfigDTO:
         current = self.get_admin_config(problem_id)
-        validate_problem_config_update(current, dto)
-        updated = self._repository.update_config(problem_id, dto)
+        max_source_bytes = int(
+            getattr(settings, "REEJUDGE_MAX_SOURCE_BYTES", DEFAULT_MAX_SOURCE_BYTES)
+        )
+        normalized_dto = dto
+        if is_set(dto.starter_code):
+            normalized_starter = validate_and_normalize_starter_code(
+                dto.starter_code,
+                max_source_bytes=max_source_bytes,
+            )
+            normalized_dto = replace(dto, starter_code=normalized_starter)
+        validate_problem_config_update(
+            current,
+            normalized_dto,
+            max_source_bytes=max_source_bytes,
+        )
+        updated = self._repository.update_config(problem_id, normalized_dto)
         if updated is None:
             raise ResourceNotFoundError(
                 "Problem configuration not found.",

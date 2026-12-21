@@ -178,6 +178,7 @@ class BundleService:
             time_limit_ms=source.time_limit_ms,
             memory_limit_kb=source.memory_limit_kb,
             allowed_languages=source.allowed_languages,
+            starter_code=dict(source.starter_code),
             max_score=source.max_score,
             completion_threshold=source.completion_threshold,
             max_attempts=source.max_attempts,

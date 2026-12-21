@@ -201,6 +201,7 @@ def test_copy_from_problem_enforces_dual_course_staff_rbac_and_clones_bundle(
             scoring_style=ScoringStyle.ICPC.value,
             time_limit_ms=3500,
             memory_limit_kb=131072,
+            starter_code={"CPP20": "int main() { return 0; }\n"},
             max_score=50.0,
         )
         source_bundle = TestcaseBundle.objects.create(
@@ -251,6 +252,7 @@ def test_copy_from_problem_enforces_dual_course_staff_rbac_and_clones_bundle(
         assert target_problem.scoring_style == ScoringStyle.ICPC.value
         assert target_problem.time_limit_ms == 3500
         assert target_problem.memory_limit_kb == 131072
+        assert target_problem.starter_code == {"CPP20": "int main() { return 0; }\n"}
         assert target_problem.max_score == 50.0
         assert target_problem.active_bundle_id == ok.data["copied_bundle"]["id"]
         assert target_problem.active_bundle_id != source_bundle.id

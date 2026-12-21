@@ -49,6 +49,11 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
         required=False,
         help_text="Non-empty subset of supported language codes: C, CPP20, PY312.",
     )
+    starter_code = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False),
+        required=False,
+        help_text="Optional per-language starter code map (keys: C, CPP20, PY312).",
+    )
     max_score = serializers.FloatField(required=False)
     completion_threshold = serializers.FloatField(required=False)
     max_attempts = serializers.IntegerField(required=False, allow_null=True)
@@ -66,6 +71,8 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
         for key, value in data.items():
             if key == "allowed_languages":
                 kwargs[key] = tuple(dict.fromkeys(value))
+            elif key == "starter_code":
+                kwargs[key] = dict(value)
             elif key == "due_date":
                 kwargs[key] = to_utc(value) if value is not None else None
             elif key == "slug":

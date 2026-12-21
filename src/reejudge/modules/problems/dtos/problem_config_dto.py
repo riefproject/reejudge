@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 
 from reejudge.core.types import UNSET, MaybeUnset
@@ -30,6 +30,7 @@ class ProblemConfigDTO:
     reject_late_submissions: bool
     created_at: datetime
     updated_at: datetime
+    starter_code: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +46,7 @@ class ProblemSummaryDTO:
     allow_custom_run: bool
     max_score: float
     due_date: datetime | None
+    starter_code: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +60,7 @@ class UpdateProblemConfigDTO:
     time_limit_ms: MaybeUnset[int] = UNSET
     memory_limit_kb: MaybeUnset[int] = UNSET
     allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
+    starter_code: MaybeUnset[dict[str, str]] = UNSET
     max_score: MaybeUnset[float] = UNSET
     completion_threshold: MaybeUnset[float] = UNSET
     max_attempts: MaybeUnset[int | None] = UNSET

@@ -13,6 +13,9 @@ PROBLEM_SUMMARY_RESPONSE_EXAMPLE = OpenApiExample(
         "mode": "PRACTICE",
         "scoring_style": "IOI",
         "allowed_languages": ["C", "CPP20", "PY312"],
+        "starter_code": {
+            "CPP20": "#include <iostream>\nint main() {\n    return 0;\n}\n",
+        },
         "allow_custom_run": True,
         "max_score": 100.0,
         "due_date": "2026-12-31T16:59:59Z",
@@ -37,6 +40,9 @@ PROBLEM_CONFIG_RESPONSE_EXAMPLE = OpenApiExample(
         "time_limit_ms": 2000,
         "memory_limit_kb": 262144,
         "allowed_languages": ["C", "CPP20", "PY312"],
+        "starter_code": {
+            "CPP20": "#include <iostream>\nint main() {\n    return 0;\n}\n",
+        },
         "max_score": 100.0,
         "completion_threshold": 0.6,
         "max_attempts": None,
@@ -62,6 +68,9 @@ UPDATE_PROBLEM_CONFIG_REQUEST_EXAMPLE = OpenApiExample(
         "time_limit_ms": 2500,
         "memory_limit_kb": 262144,
         "allowed_languages": ["C", "CPP20"],
+        "starter_code": {
+            "CPP20": "#include <iostream>\nint main() {\n    return 0;\n}\n",
+        },
         "max_score": 100.0,
         "completion_threshold": 0.7,
         "max_attempts": 10,

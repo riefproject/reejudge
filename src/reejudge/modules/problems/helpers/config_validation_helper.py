@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from reejudge.core.constants import DEFAULT_MAX_SOURCE_BYTES
 from reejudge.core.enums import (
     CheckerType,
     GradingPolicy,
@@ -16,6 +17,10 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemConfigDTO,
     ProblemSummaryDTO,
     UpdateProblemConfigDTO,
+)
+from reejudge.modules.problems.helpers.starter_code_helper import (
+    filter_starter_code_for_languages,
+    validate_and_normalize_starter_code,
 )
 
 MIN_TIME_LIMIT_MS = 100
@@ -48,6 +53,10 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
         allow_custom_run=config.allow_custom_run,
         max_score=config.max_score,
         due_date=config.due_date,
+        starter_code=filter_starter_code_for_languages(
+            config.starter_code,
+            config.allowed_languages,
+        ),
     )
 
 
@@ -72,6 +81,8 @@ def _is_positive_finite(value: float | None) -> bool:
 def validate_problem_config_update(
     current: ProblemConfigDTO,
     update: UpdateProblemConfigDTO,
+    *,
+    max_source_bytes: int = DEFAULT_MAX_SOURCE_BYTES,
 ) -> None:
     if is_set(update.slug) and not update.slug.strip():
         raise InvalidPayloadError("slug must not be empty.", details={"field": "slug"})
@@ -102,6 +113,12 @@ def validate_problem_config_update(
 
     if is_set(update.allowed_languages):
         _validate_languages(update.allowed_languages)
+
+    if is_set(update.starter_code):
+        validate_and_normalize_starter_code(
+            update.starter_code,
+            max_source_bytes=max_source_bytes,
+        )
 
     if is_set(update.max_score) and not _is_positive_finite(update.max_score):
         raise InvalidPayloadError(
