@@ -115,6 +115,10 @@ class CustomRunRepository:
         deleted_count, _ = CustomRun.objects.older_than(cutoff_dt).delete()
         return int(deleted_count)
 
+    def delete_by_id(self, custom_run_id: int) -> bool:
+        deleted_count, _ = CustomRun.objects.filter(id=custom_run_id).delete()
+        return deleted_count > 0
+
     def find_stale_pending_enqueue(
         self,
         cutoff_dt: datetime,

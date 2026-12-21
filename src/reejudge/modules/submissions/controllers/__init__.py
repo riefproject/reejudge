@@ -7,6 +7,7 @@ from reejudge.modules.submissions.controllers.submission_admin_controller import
 )
 from reejudge.modules.submissions.controllers.submission_student_controller import (
     CourseMySubmissionsController,
+    CustomRunDetailController,
     CustomRunStatusController,
     ProblemCustomRunsController,
     ProblemSamplesController,
@@ -19,6 +20,7 @@ __all__ = [
     "AdminProblemRejudgeController",
     "AdminSubmissionRejudgeController",
     "CourseMySubmissionsController",
+    "CustomRunDetailController",
     "CustomRunStatusController",
     "ProblemCustomRunsController",
     "ProblemSamplesController",

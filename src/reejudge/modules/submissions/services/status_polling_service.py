@@ -124,7 +124,7 @@ class StatusPollingService:
             graded_at=record.graded_at,
         )
 
-    def get_custom_run_status(
+    def _get_authorized_custom_run(
         self,
         custom_run_id: int,
         *,
@@ -139,15 +139,43 @@ class StatusPollingService:
             )
         if not is_staff and run.user_id != actor_user_id:
             raise PermissionDeniedError(
-                "You do not have permission to view this custom run.",
+                "You do not have permission to access this custom run.",
                 details={"custom_run_id": custom_run_id},
             )
+        return run
+
+    def get_custom_run_status(
+        self,
+        custom_run_id: int,
+        *,
+        actor_user_id: int,
+        is_staff: bool,
+    ) -> CustomRunStatusDTO:
+        run = self._get_authorized_custom_run(
+            custom_run_id,
+            actor_user_id=actor_user_id,
+            is_staff=is_staff,
+        )
         if (
             run.status == GradingStatus.QUEUED.value
             and self._broker.get_running_status(run.job_id) == GradingStatus.RUNNING.value
         ):
             return replace(run, status=GradingStatus.RUNNING.value)
         return run
+
+    def delete_custom_run(
+        self,
+        custom_run_id: int,
+        *,
+        actor_user_id: int,
+        is_staff: bool,
+    ) -> None:
+        self._get_authorized_custom_run(
+            custom_run_id,
+            actor_user_id=actor_user_id,
+            is_staff=is_staff,
+        )
+        self._custom_run_repo.delete_by_id(custom_run_id)
 
     def resolve_course_id_for_submission(self, submission_id: int) -> str:
         record = self._submission_repo.get_submission_with_latest_run(submission_id)

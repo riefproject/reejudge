@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -288,6 +288,42 @@ class CustomRunStatusController(ReejudgeAPIView):
             is_staff=is_staff,
         )
         return Response(CustomRunStatusResponseSerializer(dto).data, status=status.HTTP_200_OK)
+
+
+class CustomRunDetailController(ReejudgeAPIView):
+    permission_classes = [IsSubmissionOwnerOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else StatusPollingService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        custom_run_id = self.kwargs.get("custom_run_id")
+        if isinstance(custom_run_id, int):
+            return self._service.resolve_course_id_for_custom_run(custom_run_id)
+        return ""
+
+    @extend_schema(
+        tags=["Custom Runs"],
+        summary="Delete a one-shot custom run",
+        responses={
+            204: OpenApiResponse(description="Custom run deleted."),
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def delete(self, request: Request, custom_run_id: int) -> Response:
+        course_id = self.get_course_id(request)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        self._service.delete_custom_run(
+            custom_run_id,
+            actor_user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CourseMySubmissionsController(ReejudgeAPIView):

@@ -7,6 +7,7 @@ from reejudge.modules.submissions.controllers import (
     AdminProblemRejudgeController,
     AdminSubmissionRejudgeController,
     CourseMySubmissionsController,
+    CustomRunDetailController,
     CustomRunStatusController,
     ProblemCustomRunsController,
     ProblemSamplesController,
@@ -39,6 +40,11 @@ urlpatterns = [
         "custom-runs/<int:custom_run_id>/status/",
         CustomRunStatusController.as_view(),
         name="reejudge-custom-run-status",
+    ),
+    path(
+        "custom-runs/<int:custom_run_id>/",
+        CustomRunDetailController.as_view(),
+        name="reejudge-custom-run-detail",
     ),
     path(
         "courses/<str:course_id>/my-submissions/",

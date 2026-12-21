@@ -249,3 +249,13 @@ def test_student_submit_custom_run_polling_and_samples_api(
         format="json",
     )
     assert crun_denied.status_code == 403
+
+    client.force_authenticate(user=learner_b)
+    other_delete = client.delete(f"/api/reejudge/v1/custom-runs/{crun_body['custom_run_id']}/")
+    assert other_delete.status_code == 403
+
+    client.force_authenticate(user=learner_a)
+    own_delete = client.delete(f"/api/reejudge/v1/custom-runs/{crun_body['custom_run_id']}/")
+    assert own_delete.status_code == 204
+    gone_status = client.get(f"/api/reejudge/v1/custom-runs/{crun_body['custom_run_id']}/status/")
+    assert gone_status.status_code == 404

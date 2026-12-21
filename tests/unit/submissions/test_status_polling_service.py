@@ -12,7 +12,7 @@ from reejudge.core.enums import (
     ShowCorrectness,
     Verdict,
 )
-from reejudge.core.errors.exceptions import PermissionDeniedError
+from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.bundles.models import TestcaseBundle
 from reejudge.modules.grading.models import GradingRun
@@ -137,6 +137,15 @@ def test_polling_running_overlay_and_ownership_guard() -> None:
 
     with pytest.raises(PermissionDeniedError):
         service.get_custom_run_status(crun.custom_run_id, actor_user_id=999, is_staff=False)
+
+    with pytest.raises(PermissionDeniedError):
+        service.delete_custom_run(crun.custom_run_id, actor_user_id=999, is_staff=False)
+    assert CustomRunRepository().get_by_id(crun.custom_run_id) is not None
+
+    service.delete_custom_run(crun.custom_run_id, actor_user_id=50, is_staff=False)
+    assert CustomRunRepository().get_by_id(crun.custom_run_id) is None
+    with pytest.raises(ResourceNotFoundError):
+        service.get_custom_run_status(crun.custom_run_id, actor_user_id=50, is_staff=False)
 
 
 @pytest.mark.django_db
