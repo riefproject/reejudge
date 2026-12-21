@@ -424,3 +424,107 @@ async fn isolate_linux_functional_cpp20_grades_ac_wa_and_ce() {
         .expect("functional ce");
     assert_eq!(ce.verdict, Verdict::Ce);
 }
+
+#[tokio::test]
+#[ignore = "requires Linux container with isolate >= v2.0 and cgroups v2"]
+async fn isolate_linux_interactive_pipes_deadlock_and_partial_scoring() {
+    use reejudge_worker::contracts::ManifestCustomScorer;
+
+    let temp = TempDir::new().expect("tempdir");
+    let bundle_dir = temp.path().join("bundle_interactive");
+    fs::create_dir_all(&bundle_dir).expect("bundle dir");
+    fs::write(
+        bundle_dir.join("communicator.cpp"),
+        br#"#include <fstream>
+#include <iostream>
+#include <string>
+int main(int argc, char** argv) {
+    std::ifstream fin(argv[1]);
+    std::ofstream flog(argv[2]);
+    std::string mode;
+    fin >> mode;
+    std::cout << "1 100\n" << std::flush;
+    int guess = 0;
+    if (!(std::cin >> guess)) {
+        flog << "WA\n";
+        return 0;
+    }
+    if (guess == 42) {
+        std::cout << "CORRECT\n" << std::flush;
+        flog << "AC\n";
+    } else if (guess == 21) {
+        flog << "OK 50%\n";
+    } else {
+        flog << "WA\n";
+    }
+    return 0;
+}
+"#,
+    )
+    .expect("write communicator.cpp");
+    fs::write(bundle_dir.join("i_1.in"), b"42\n").expect("write in");
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Interactive,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "i_1.in".into(),
+                output: "".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+        communicator: Some(ManifestCustomScorer {
+            path: "communicator.cpp".into(),
+            language: LanguageCode::Cpp20,
+        }),
+        graders: HashMap::new(),
+    };
+
+    let langs = linux_languages();
+    let factory: Arc<dyn SandboxFactory> = Arc::new(IsolateSandboxFactory::new(60));
+    let engine = BatchEngine::new(factory, langs, PathBuf::from(LINUX_PCH_DIR));
+    let base_req = |source: &str| GradeRequest {
+        language: LanguageCode::Cpp20,
+        source_code: source.into(),
+        limits: limits(500, 131_072),
+        scoring: JobScoring {
+            style: ScoringStyle::Ioi,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir: bundle_dir.clone(),
+        manifest: manifest.clone(),
+    };
+
+    let ac = engine
+        .grade_interactive(
+            0,
+            &base_req("#include <iostream>\nint main(){int l,r;std::cin>>l>>r;std::cout<<42<<'\\n'<<std::flush;}\n"),
+        )
+        .await
+        .expect("interactive ac");
+    assert_eq!(ac.verdict, Verdict::Ac);
+
+    let partial = engine
+        .grade_interactive(
+            0,
+            &base_req("#include <iostream>\nint main(){int l,r;std::cin>>l>>r;std::cout<<21<<'\\n'<<std::flush;}\n"),
+        )
+        .await
+        .expect("interactive partial");
+    assert_eq!(partial.verdict, Verdict::Ok);
+    assert_eq!(partial.raw_score, 50.0);
+
+    let tle = engine
+        .grade_interactive(0, &base_req("int main(){ while(true){} }\n"))
+        .await
+        .expect("interactive deadlock");
+    assert_eq!(tle.verdict, Verdict::Tle);
+}
