@@ -86,6 +86,8 @@ class LeaderboardProblemCellDTO:
     is_accepted: bool
     wrong_attempts_before_ac: int
     accepted_penalty_minutes: int | None
+    is_first_to_solve: bool = False
+    pending_attempts: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -96,6 +98,8 @@ class LeaderboardProblemCellDTO:
             "is_accepted": self.is_accepted,
             "wrong_attempts_before_ac": self.wrong_attempts_before_ac,
             "accepted_penalty_minutes": self.accepted_penalty_minutes,
+            "is_first_to_solve": self.is_first_to_solve,
+            "pending_attempts": self.pending_attempts,
         }
 
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from reejudge.modules.contests.controllers.contest_controller import (
     AdminContestDetailController,
+    AdminContestLeaderboardExportController,
+    AdminContestUnfreezeController,
     AdminCourseContestCreateController,
     ContestLeaderboardController,
     ContestVirtualMeController,
@@ -11,6 +13,8 @@ from reejudge.modules.contests.controllers.contest_controller import (
 
 __all__ = [
     "AdminContestDetailController",
+    "AdminContestLeaderboardExportController",
+    "AdminContestUnfreezeController",
     "AdminCourseContestCreateController",
     "ContestLeaderboardController",
     "ContestVirtualMeController",

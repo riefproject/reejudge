@@ -5,7 +5,7 @@ from datetime import datetime
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
 from reejudge.core.constants import DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS
-from reejudge.core.enums import ScoreboardView, ScoringStyle
+from reejudge.core.enums import ScoringStyle
 from reejudge.core.errors.exceptions import InvalidPayloadError, ResourceNotFoundError
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.core.interfaces.broker_interface import ScoreboardCachePort
@@ -29,6 +29,7 @@ from reejudge.modules.contests.helpers.virtual_scoreboard_helper import (
 from reejudge.modules.contests.repositories.contest_repository import ContestRepository
 from reejudge.modules.contests.repositories.contest_v2_repository import (
     ContestVirtualSessionRepository,
+    mark_contest_unfrozen,
 )
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
 from reejudge.modules.problems.repositories.problem_config_repository import (
@@ -198,6 +199,7 @@ class ContestService:
             freeze_time=contest.freeze_time,
             now=current_time,
             is_staff=is_staff,
+            unfrozen_at=contest.unfrozen_at,
         )
 
         cache = self._resolve_cache()
@@ -205,11 +207,7 @@ class ContestService:
         if cached_raw is not None:
             return leaderboard_from_cache_dict(cached_raw)
 
-        before_time = contest.freeze_time if view == ScoreboardView.FROZEN else None
-        submissions = self._contest_repo.list_contest_submissions_for_leaderboard(
-            contest,
-            before_time=before_time,
-        )
+        submissions = self._contest_repo.list_contest_submissions_for_leaderboard(contest)
         leaderboard = compute_leaderboard(
             contest=contest,
             submissions=submissions,
@@ -223,6 +221,17 @@ class ContestService:
             ttl_sec=DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
         )
         return leaderboard
+
+    def unfreeze_contest(
+        self,
+        contest_id: int,
+        *,
+        now: datetime | None = None,
+    ) -> ContestDTO:
+        self.get_contest(contest_id)
+        mark_contest_unfrozen(contest_id, now or utc_now())
+        self._safe_invalidate_cache(contest_id)
+        return self.get_contest(contest_id)
 
     def _require_course_contest(self, course_id: str, contest_id: int) -> ContestDTO:
         contest = self.get_contest(contest_id)

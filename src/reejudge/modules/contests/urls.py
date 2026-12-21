@@ -4,6 +4,8 @@ from django.urls import path
 
 from reejudge.modules.contests.controllers import (
     AdminContestDetailController,
+    AdminContestLeaderboardExportController,
+    AdminContestUnfreezeController,
     AdminCourseContestCreateController,
     ContestLeaderboardController,
     ContestVirtualMeController,
@@ -21,6 +23,16 @@ urlpatterns = [
         "admin/contests/<int:contest_id>/",
         AdminContestDetailController.as_view(),
         name="reejudge-admin-contest-detail",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/unfreeze/",
+        AdminContestUnfreezeController.as_view(),
+        name="reejudge-admin-contest-unfreeze",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/leaderboard/export/",
+        AdminContestLeaderboardExportController.as_view(),
+        name="reejudge-admin-contest-export",
     ),
     path(
         "courses/<str:course_id>/contests/",

@@ -27,8 +27,9 @@ def resolve_scoreboard_view(
     freeze_time: datetime | None,
     now: datetime,
     is_staff: bool,
+    unfrozen_at: datetime | None = None,
 ) -> ScoreboardView:
-    if is_staff:
+    if is_staff or unfrozen_at is not None:
         return ScoreboardView.OFFICIAL
     if freeze_time is not None and now >= freeze_time:
         return ScoreboardView.FROZEN
@@ -42,16 +43,28 @@ def compute_leaderboard(
     view: ScoreboardView,
     now: datetime,
 ) -> LeaderboardDTO:
-    eligible = _filter_eligible_submissions(contest, submissions, view)
+    eligible, pending_counts, user_ids = _partition_submissions(contest, submissions, view)
     by_user_problem: dict[int, dict[int, list[ContestSubmissionRowDTO]]] = defaultdict(
         lambda: defaultdict(list)
     )
+    for uid in user_ids:
+        _ = by_user_problem[uid]
     for row in eligible:
         by_user_problem[row.user_id][row.problem_id].append(row)
 
+    first_ac_user = _find_first_ac_users(contest, eligible)
+
     unsorted_rows: list[LeaderboardRowDTO] = []
     for user_id, prob_map in by_user_problem.items():
-        unsorted_rows.append(_build_user_row(contest, user_id, prob_map))
+        unsorted_rows.append(
+            _build_user_row(
+                contest,
+                user_id,
+                prob_map,
+                first_ac_user=first_ac_user,
+                pending_counts=pending_counts,
+            )
+        )
 
     ranked = _sort_and_rank_rows(unsorted_rows, contest.style)
     return LeaderboardDTO(
@@ -100,6 +113,8 @@ def leaderboard_from_cache_dict(raw: dict[str, Any]) -> LeaderboardDTO:
                         if c.get("accepted_penalty_minutes") is not None
                         else None
                     ),
+                    is_first_to_solve=bool(c.get("is_first_to_solve", False)),
+                    pending_attempts=int(c.get("pending_attempts", 0)),
                 )
                 for c in r["problem_cells"]
             ),
@@ -119,36 +134,65 @@ def leaderboard_from_cache_dict(raw: dict[str, Any]) -> LeaderboardDTO:
     )
 
 
-def _filter_eligible_submissions(
+def _partition_submissions(
     contest: ContestDTO,
     submissions: list[ContestSubmissionRowDTO],
     view: ScoreboardView,
-) -> list[ContestSubmissionRowDTO]:
+) -> tuple[list[ContestSubmissionRowDTO], dict[tuple[int, int], int], set[int]]:
     registered_ids = {p.problem_id for p in contest.problems}
     freeze_cutoff = contest.freeze_time if view == ScoreboardView.FROZEN else None
 
     filtered: list[ContestSubmissionRowDTO] = []
+    pending_counts: dict[tuple[int, int], int] = defaultdict(int)
+    user_ids: set[int] = set()
+
     for sub in submissions:
         if sub.problem_id not in registered_ids:
             continue
         if sub.submitted_at < contest.start_time or sub.submitted_at > contest.end_time:
             continue
         if freeze_cutoff is not None and sub.submitted_at >= freeze_cutoff:
+            if sub.verdict not in EXCLUDED_ATTEMPT_VERDICTS:
+                pending_counts[(sub.user_id, sub.problem_id)] += 1
+                user_ids.add(sub.user_id)
             continue
         if sub.status != GradingStatus.GRADED.value or sub.verdict is None:
             continue
         if sub.verdict in EXCLUDED_ATTEMPT_VERDICTS:
             continue
         filtered.append(sub)
+        user_ids.add(sub.user_id)
 
     filtered.sort(key=lambda s: (s.submitted_at, s.submission_id))
-    return filtered
+    return filtered, pending_counts, user_ids
+
+
+def _find_first_ac_users(
+    contest: ContestDTO,
+    eligible: list[ContestSubmissionRowDTO],
+) -> dict[int, int]:
+    max_by_prob = {p.problem_id: p.max_score for p in contest.problems}
+    first_ac: dict[int, int] = {}
+    for sub in eligible:
+        if sub.problem_id in first_ac:
+            continue
+        is_ac = sub.verdict == Verdict.AC.value or (
+            contest.style == ScoringStyle.IOI.value
+            and sub.raw_score is not None
+            and float(sub.raw_score) + SCORE_EPSILON >= max_by_prob.get(sub.problem_id, 0.0)
+        )
+        if is_ac:
+            first_ac[sub.problem_id] = sub.user_id
+    return first_ac
 
 
 def _build_user_row(
     contest: ContestDTO,
     user_id: int,
     prob_map: dict[int, list[ContestSubmissionRowDTO]],
+    *,
+    first_ac_user: dict[int, int],
+    pending_counts: dict[tuple[int, int], int],
 ) -> LeaderboardRowDTO:
     cells: list[LeaderboardProblemCellDTO] = []
     total_accepted = 0
@@ -159,8 +203,12 @@ def _build_user_row(
 
     for prob in contest.problems:
         subs = prob_map.get(prob.problem_id, [])
+        is_first = first_ac_user.get(prob.problem_id) == user_id
+        pending = pending_counts.get((user_id, prob.problem_id), 0)
         if contest.style == ScoringStyle.ICPC.value:
-            cell, ac_time = _build_icpc_cell(contest, prob, subs)
+            cell, ac_time = _build_icpc_cell(
+                contest, prob, subs, is_first=is_first, pending=pending
+            )
             if cell.is_accepted:
                 total_accepted += 1
                 total_penalty += cell.accepted_penalty_minutes or 0
@@ -168,7 +216,7 @@ def _build_user_row(
                     last_accepted_at = ac_time
             total_score += cell.score
         else:
-            cell, affecting_time = _build_ioi_cell(prob, subs)
+            cell, affecting_time = _build_ioi_cell(prob, subs, is_first=is_first, pending=pending)
             if cell.is_accepted:
                 total_accepted += 1
             total_score += cell.score
@@ -196,6 +244,9 @@ def _build_icpc_cell(
     contest: ContestDTO,
     prob: ContestProblemItemDTO,
     subs: list[ContestSubmissionRowDTO],
+    *,
+    is_first: bool,
+    pending: int,
 ) -> tuple[LeaderboardProblemCellDTO, datetime | None]:
     if not subs:
         return (
@@ -207,6 +258,8 @@ def _build_icpc_cell(
                 is_accepted=False,
                 wrong_attempts_before_ac=0,
                 accepted_penalty_minutes=None,
+                is_first_to_solve=False,
+                pending_attempts=pending,
             ),
             None,
         )
@@ -225,6 +278,8 @@ def _build_icpc_cell(
                     is_accepted=True,
                     wrong_attempts_before_ac=wrong_before_ac,
                     accepted_penalty_minutes=penalty,
+                    is_first_to_solve=is_first,
+                    pending_attempts=0,
                 ),
                 sub.submitted_at,
             )
@@ -240,6 +295,8 @@ def _build_icpc_cell(
             is_accepted=False,
             wrong_attempts_before_ac=wrong_before_ac,
             accepted_penalty_minutes=None,
+            is_first_to_solve=False,
+            pending_attempts=pending,
         ),
         None,
     )
@@ -248,6 +305,9 @@ def _build_icpc_cell(
 def _build_ioi_cell(
     prob: ContestProblemItemDTO,
     subs: list[ContestSubmissionRowDTO],
+    *,
+    is_first: bool,
+    pending: int,
 ) -> tuple[LeaderboardProblemCellDTO, datetime | None]:
     scored = [sub for sub in subs if sub.raw_score is not None]
     if not scored:
@@ -260,6 +320,8 @@ def _build_ioi_cell(
                 is_accepted=False,
                 wrong_attempts_before_ac=0,
                 accepted_penalty_minutes=None,
+                is_first_to_solve=False,
+                pending_attempts=pending,
             ),
             None,
         )
@@ -280,6 +342,8 @@ def _build_ioi_cell(
             is_accepted=is_ac,
             wrong_attempts_before_ac=0,
             accepted_penalty_minutes=None,
+            is_first_to_solve=is_first and is_ac,
+            pending_attempts=0 if is_ac else pending,
         ),
         best.submitted_at,
     )

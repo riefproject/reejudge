@@ -206,12 +206,14 @@ def test_contest_crud_leaderboard_freeze_staff_exclusion_cache_and_my_submission
 
     lb_url = f"/api/reejudge/v1/courses/{course_id}/contests/{contest_id}/leaderboard/"
 
-    # Learner receives FROZEN view (only learner1 visible; staff & post-freeze learner2 excluded).
+    # Learner receives FROZEN view (learner2 post-freeze submission masked as pending `?`).
     learner_lb = client_learner.get(lb_url)
     assert learner_lb.status_code == 200
     assert learner_lb.data["view"] == ScoreboardView.FROZEN.value
     assert learner_lb.data["is_frozen"] is True
-    assert [r["user_id"] for r in learner_lb.data["rows"]] == [learner1.id]
+    assert [r["user_id"] for r in learner_lb.data["rows"]] == [learner1.id, learner2.id]
+    assert learner_lb.data["rows"][1]["problem_cells"][0]["is_accepted"] is False
+    assert learner_lb.data["rows"][1]["problem_cells"][0]["pending_attempts"] == 1
     assert (contest_id, ScoreboardView.FROZEN.value) in cache.scoreboard_cache
 
     # Staff receives OFFICIAL live view (learner1 & learner2 visible; staff sub excluded).

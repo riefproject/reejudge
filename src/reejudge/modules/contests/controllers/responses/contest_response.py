@@ -38,6 +38,8 @@ class LeaderboardProblemCellResponseSerializer(serializers.Serializer):
     is_accepted = serializers.BooleanField()
     wrong_attempts_before_ac = serializers.IntegerField()
     accepted_penalty_minutes = serializers.IntegerField(allow_null=True)
+    is_first_to_solve = serializers.BooleanField(default=False)
+    pending_attempts = serializers.IntegerField(default=0)
 
 
 class LeaderboardRowResponseSerializer(serializers.Serializer):
