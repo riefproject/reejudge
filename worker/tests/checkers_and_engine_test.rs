@@ -351,3 +351,74 @@ async fn batch_engine_non_subtask_sum_vs_icpc_and_custom_run() {
         DEFAULT_OUTPUT_TRUNCATE_BYTES
     );
 }
+
+#[tokio::test]
+async fn output_only_engine_grades_json_outputs_and_handles_missing_cases() {
+    let work_tmp = TempDir::new().expect("temp dir");
+    let bundle_dir = work_tmp.path().join("bundle");
+    fs::create_dir_all(&bundle_dir).expect("mkdir");
+    fs::write(bundle_dir.join("oo_1.in"), b"1\n").expect("w");
+    fs::write(bundle_dir.join("oo_1.out"), b"10\n").expect("w");
+    fs::write(bundle_dir.join("oo_2.in"), b"2\n").expect("w");
+    fs::write(bundle_dir.join("oo_2.out"), b"20\n").expect("w");
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::OutputOnly,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![
+                ManifestTestCase {
+                    case_index: 1,
+                    input: "oo_1.in".into(),
+                    output: "oo_1.out".into(),
+                    subtask_ids: vec![-1],
+                },
+                ManifestTestCase {
+                    case_index: 2,
+                    input: "oo_2.in".into(),
+                    output: "oo_2.out".into(),
+                    subtask_ids: vec![-1],
+                },
+            ],
+        }],
+        custom_scorer: None,
+        graders: HashMap::new(),
+    };
+
+    let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));
+    let engine = BatchEngine::new(factory, test_languages(), PathBuf::from("/nonexistent-pch"));
+
+    let partial_req = GradeRequest {
+        language: LanguageCode::Py312,
+        source_code: r#"{"oo_1.out":"10\n"}"#.into(),
+        limits: default_limits(),
+        scoring: JobScoring {
+            style: ScoringStyle::Ioi,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir,
+        manifest,
+    };
+
+    let out = engine
+        .grade_output_only(0, &partial_req)
+        .await
+        .expect("output only");
+    assert_eq!(out.compile_ms, 0);
+    assert_eq!(out.execution_ms, 0);
+    assert_eq!(out.verdict, Verdict::Wa);
+    assert_eq!(out.raw_score, 50.0);
+    assert_eq!(
+        out.details.test_data_results[0].test_case_results[0].verdict,
+        Verdict::Ac
+    );
+    assert_eq!(
+        out.details.test_data_results[0].test_case_results[1].verdict,
+        Verdict::Wa
+    );
+}

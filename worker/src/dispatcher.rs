@@ -131,7 +131,10 @@ impl JobDispatcher {
             bundle_dir,
             manifest,
         };
-        let outcome = self.engine.grade_submission(slot_index, &req).await?;
+        let outcome = match msg.grading_type.as_str() {
+            "BLACKBOX_OUTPUT_ONLY" => self.engine.grade_output_only(slot_index, &req).await?,
+            _ => self.engine.grade_submission(slot_index, &req).await?,
+        };
         let telemetry = self.build_telemetry(
             msg,
             picked_up_at_ms,

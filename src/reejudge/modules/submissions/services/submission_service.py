@@ -13,7 +13,7 @@ from reejudge.core.constants import (
     DEFAULT_MAX_SOURCE_BYTES,
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
 )
-from reejudge.core.enums import GradingStatus
+from reejudge.core.enums import GradingStatus, ProblemGradingType
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
     MaxAttemptsExceededError,
@@ -94,7 +94,8 @@ class SubmissionService:
                 details={"problem_id": dto.problem_id},
             )
 
-        validate_allowed_language(dto.language, problem.allowed_languages)
+        if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
+            validate_allowed_language(dto.language, problem.allowed_languages)
 
         submitted_at = utc_now()
         contest_end = (

@@ -9,9 +9,19 @@ from reejudge.core.constants import (
     DEFAULT_WALL_TIME_EXTRA_MS,
     GRADING_JOB_SCHEMA_VERSION,
     GRADING_TYPE_BLACKBOX_BATCH,
+    GRADING_TYPE_BLACKBOX_FUNCTIONAL,
+    GRADING_TYPE_BLACKBOX_INTERACTIVE,
+    GRADING_TYPE_BLACKBOX_OUTPUT_ONLY,
 )
-from reejudge.core.enums import JobKind
+from reejudge.core.enums import JobKind, ProblemGradingType
 from reejudge.modules.problems.dtos.problem_config_dto import ProblemConfigDTO
+
+_PROBLEM_TO_JOB_GRADING_TYPE: dict[str, str] = {
+    ProblemGradingType.BATCH.value: GRADING_TYPE_BLACKBOX_BATCH,
+    ProblemGradingType.OUTPUT_ONLY.value: GRADING_TYPE_BLACKBOX_OUTPUT_ONLY,
+    ProblemGradingType.FUNCTIONAL.value: GRADING_TYPE_BLACKBOX_FUNCTIONAL,
+    ProblemGradingType.INTERACTIVE.value: GRADING_TYPE_BLACKBOX_INTERACTIVE,
+}
 
 
 def build_submit_job_message(
@@ -34,7 +44,10 @@ def build_submit_job_message(
         "grading_run_id": grading_run_id,
         "custom_run_id": None,
         "bundle_id": None,
-        "grading_type": GRADING_TYPE_BLACKBOX_BATCH,
+        "grading_type": _PROBLEM_TO_JOB_GRADING_TYPE.get(
+            problem.grading_type,
+            GRADING_TYPE_BLACKBOX_BATCH,
+        ),
         "problem_id": problem.id,
         "bundle_sha256": bundle_sha256,
         "language": language,
@@ -77,7 +90,10 @@ def build_custom_run_job_message(
         "grading_run_id": None,
         "custom_run_id": custom_run_id,
         "bundle_id": None,
-        "grading_type": GRADING_TYPE_BLACKBOX_BATCH,
+        "grading_type": _PROBLEM_TO_JOB_GRADING_TYPE.get(
+            problem.grading_type,
+            GRADING_TYPE_BLACKBOX_BATCH,
+        ),
         "problem_id": problem.id,
         "bundle_sha256": None,
         "language": language,

@@ -88,7 +88,14 @@ impl BatchEngine {
             return Ok(compile_error_outcome(compiled));
         }
 
-        let checker = self.prepare_checker(slot_index, req).await?;
+        let checker = prepare_checker(
+            &self.sandbox_factory,
+            &self.compiler,
+            &self.languages,
+            slot_index,
+            req,
+        )
+        .await?;
         let exec_box = self.prepare_execute_box(slot_index, profile, &compiled.executable_bytes)?;
         let run_spec = build_execute_spec(profile, &req.limits);
 
@@ -161,26 +168,19 @@ impl BatchEngine {
         .await
     }
 
-    async fn prepare_checker(
+    pub async fn grade_output_only(
         &self,
         slot_index: u32,
         req: &GradeRequest,
-    ) -> Result<ActiveChecker, WorkerError> {
-        if req.scoring.checker_type == CheckerType::CustomScorer {
-            let runner = CustomCheckerRunner::prepare(
-                &self.sandbox_factory,
-                &self.compiler,
-                &self.languages,
-                slot_index,
-                &req.bundle_dir,
-                &req.manifest,
-                &req.limits,
-            )
-            .await?;
-            return Ok(ActiveChecker::Custom(Box::new(runner)));
-        }
-        let builtin = build_builtin_checker(req.scoring.checker_type, req.scoring.float_epsilon)?;
-        Ok(ActiveChecker::Builtin(builtin))
+    ) -> Result<GradeOutcome, WorkerError> {
+        crate::engine::output_only::grade_output_only(
+            &self.sandbox_factory,
+            &self.languages,
+            &self.compiler,
+            slot_index,
+            req,
+        )
+        .await
     }
 
     fn prepare_execute_box(
@@ -213,7 +213,7 @@ fn compile_error_outcome(compiled: CompileOutcome) -> GradeOutcome {
     }
 }
 
-fn should_skip_test_case(
+pub(crate) fn should_skip_test_case(
     group_id: i32,
     subtask_ids: &[i32],
     failed_subtasks: &HashSet<i32>,
@@ -223,21 +223,6 @@ fn should_skip_test_case(
         && subtask_ids
             .iter()
             .all(|sid| *sid >= 1 && failed_subtasks.contains(sid))
-}
-
-fn record_failed_subtasks(
-    verdict: Verdict,
-    subtask_ids: &[i32],
-    failed_subtasks: &mut HashSet<i32>,
-) {
-    if matches!(verdict, Verdict::Ac | Verdict::Ok) {
-        return;
-    }
-    for &sid in subtask_ids {
-        if sid >= 1 {
-            failed_subtasks.insert(sid);
-        }
-    }
 }
 
 pub(crate) fn aggregate_grade(
@@ -254,13 +239,52 @@ pub(crate) fn aggregate_grade(
     }
 }
 
-enum ActiveChecker {
+pub(crate) async fn prepare_checker(
+    sandbox_factory: &Arc<dyn SandboxFactory>,
+    compiler: &SolutionCompiler,
+    languages: &LanguagesConfig,
+    slot_index: u32,
+    req: &GradeRequest,
+) -> Result<ActiveChecker, WorkerError> {
+    if req.scoring.checker_type == CheckerType::CustomScorer {
+        let runner = CustomCheckerRunner::prepare(
+            sandbox_factory,
+            compiler,
+            languages,
+            slot_index,
+            &req.bundle_dir,
+            &req.manifest,
+            &req.limits,
+        )
+        .await?;
+        return Ok(ActiveChecker::Custom(Box::new(runner)));
+    }
+    let builtin = build_builtin_checker(req.scoring.checker_type, req.scoring.float_epsilon)?;
+    Ok(ActiveChecker::Builtin(builtin))
+}
+
+pub(crate) fn record_failed_subtasks(
+    verdict: Verdict,
+    subtask_ids: &[i32],
+    failed_subtasks: &mut HashSet<i32>,
+) {
+    if matches!(verdict, Verdict::Ac | Verdict::Ok | Verdict::Skp) {
+        return;
+    }
+    for &sid in subtask_ids {
+        if sid > 0 {
+            failed_subtasks.insert(sid);
+        }
+    }
+}
+
+pub(crate) enum ActiveChecker {
     Builtin(Box<dyn Checker>),
     Custom(Box<CustomCheckerRunner>),
 }
 
 impl ActiveChecker {
-    async fn check(
+    pub(crate) async fn check(
         &self,
         input: &[u8],
         expected: &[u8],

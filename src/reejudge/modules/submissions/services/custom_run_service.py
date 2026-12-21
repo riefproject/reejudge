@@ -15,10 +15,12 @@ from reejudge.core.constants import (
     DEFAULT_MAX_SOURCE_BYTES,
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
 )
-from reejudge.core.enums import GradingStatus
+from reejudge.core.enums import GradingStatus, ProblemGradingType
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
+    InvalidPayloadError,
     MaxPendingJobsExceededError,
+    NoActiveTestcaseBundleError,
     PermissionDeniedError,
     ResourceNotFoundError,
 )
@@ -34,6 +36,7 @@ from reejudge.modules.submissions.dtos import CustomRunInputDTO, CustomRunOutput
 from reejudge.modules.submissions.helpers import (
     build_custom_run_job_message,
     determine_submit_priority,
+    extract_output_only_inputs_zip,
     extract_sample_testcases,
     validate_allowed_language,
     validate_custom_input,
@@ -180,6 +183,33 @@ class CustomRunService:
         with self._storage.open_bundle(bundle.storage_path) as stream:
             zip_bytes = stream.read()
         return extract_sample_testcases(zip_bytes, bundle.manifest_json)
+
+    def get_output_only_inputs_zip(self, problem_id: int) -> bytes:
+        problem = self._problem_repo.get_by_id(problem_id)
+        if problem is None:
+            raise ResourceNotFoundError(
+                "Problem configuration not found.",
+                details={"problem_id": problem_id},
+            )
+        if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
+            raise InvalidPayloadError(
+                "Public input archive is only available for OUTPUT_ONLY problems.",
+                details={"problem_id": problem_id, "grading_type": problem.grading_type},
+            )
+        if problem.active_bundle_id is None:
+            raise NoActiveTestcaseBundleError(
+                "Problem does not have an active published test case bundle.",
+                details={"problem_id": problem_id},
+            )
+        bundle = self._bundle_repo.get_by_id(problem.active_bundle_id)
+        if bundle is None or not self._storage.exists(bundle.storage_path):
+            raise NoActiveTestcaseBundleError(
+                "Active test case bundle record could not be found.",
+                details={"problem_id": problem_id},
+            )
+        with self._storage.open_bundle(bundle.storage_path) as stream:
+            zip_bytes = stream.read()
+        return extract_output_only_inputs_zip(zip_bytes, bundle.manifest_json)
 
     def resolve_course_id(self, problem_id: int) -> str:
         problem = self._problem_repo.get_by_id(problem_id)

@@ -6,12 +6,23 @@ from reejudge.core.enums import GradingStatus, Verdict
 
 
 class SubmitCodeRequestSerializer(serializers.Serializer):
-    language = serializers.CharField(required=True, help_text="Language code: C, CPP20, or PY312.")
+    language = serializers.CharField(
+        required=True,
+        help_text="Language code: C, CPP20, PY312, JAVA21, NODE22, GO124, or RUST.",
+    )
     source_code = serializers.CharField(
         required=True,
         allow_blank=True,
         trim_whitespace=False,
         help_text="UTF-8 source code (max 50 KB).",
+    )
+
+
+class OutputOnlySubmitRequestSerializer(serializers.Serializer):
+    outputs = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False),
+        required=True,
+        help_text="Map of test case output filenames (e.g. 'p_1.out') to output text.",
     )
 
 

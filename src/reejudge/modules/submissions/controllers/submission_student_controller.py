@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+from django.conf import settings
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from reejudge.core.constants import (
+    DEFAULT_MAX_SOURCE_BYTES,
+    DEFAULT_MAX_ZIP_ARCHIVE_BYTES,
+    DEFAULT_MAX_ZIP_EXTRACTED_BYTES,
+    DEFAULT_MAX_ZIP_FILES,
+)
+from reejudge.core.enums import LanguageCode
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
@@ -14,6 +25,7 @@ from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaf
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.submissions.controllers.requests import (
     CustomRunRequestSerializer,
+    OutputOnlySubmitRequestSerializer,
     PaginationQuerySerializer,
     SubmitCodeRequestSerializer,
 )
@@ -37,6 +49,10 @@ from reejudge.modules.submissions.controllers.samples import (
     SUBMIT_CODE_RESPONSE_EXAMPLE,
 )
 from reejudge.modules.submissions.dtos import CustomRunInputDTO, SubmitCodeInputDTO
+from reejudge.modules.submissions.helpers import (
+    normalize_output_only_json_payload,
+    parse_output_only_zip_payload,
+)
 from reejudge.modules.submissions.services import (
     CustomRunService,
     StatusPollingService,
@@ -51,6 +67,7 @@ def _is_actor_staff(request: Request, course_id: str, access_port: CourseAccessP
 
 class ProblemSubmissionsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(
@@ -71,6 +88,45 @@ class ProblemSubmissionsController(ReejudgeAPIView):
             self._submit_service.resolve_course_id(problem_id)
             if isinstance(problem_id, int)
             else ""
+        )
+
+    def _extract_submit_payload(self, request: Request) -> tuple[str, str]:
+        max_source = int(getattr(settings, "REEJUDGE_MAX_SOURCE_BYTES", DEFAULT_MAX_SOURCE_BYTES))
+        if "file" in request.FILES:
+            uploaded = request.FILES["file"]
+            encoded = parse_output_only_zip_payload(
+                uploaded.read(),
+                max_archive_bytes=int(
+                    getattr(
+                        settings, "REEJUDGE_MAX_ZIP_ARCHIVE_BYTES", DEFAULT_MAX_ZIP_ARCHIVE_BYTES
+                    )
+                ),
+                max_extracted_bytes=int(
+                    getattr(
+                        settings,
+                        "REEJUDGE_MAX_ZIP_EXTRACTED_BYTES",
+                        DEFAULT_MAX_ZIP_EXTRACTED_BYTES,
+                    )
+                ),
+                max_files=int(getattr(settings, "REEJUDGE_MAX_ZIP_FILES", DEFAULT_MAX_ZIP_FILES)),
+                max_source_bytes=max_source,
+            )
+            return LanguageCode.PY312.value, encoded
+
+        if "outputs" in request.data:
+            oo_serializer = OutputOnlySubmitRequestSerializer(data=request.data)
+            oo_serializer.is_valid(raise_exception=True)
+            encoded = normalize_output_only_json_payload(
+                oo_serializer.validated_data["outputs"],
+                max_bytes=max_source,
+            )
+            return LanguageCode.PY312.value, encoded
+
+        serializer = SubmitCodeRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return (
+            serializer.validated_data["language"],
+            serializer.validated_data["source_code"],
         )
 
     @extend_schema(
@@ -94,8 +150,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
         ],
     )
     def post(self, request: Request, problem_id: int) -> Response:
-        serializer = SubmitCodeRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        language, source_code = self._extract_submit_payload(request)
 
         course_id = self._submit_service.resolve_course_id(problem_id)
         is_staff = _is_actor_staff(request, course_id, self.access_port)
@@ -104,8 +159,8 @@ class ProblemSubmissionsController(ReejudgeAPIView):
                 problem_id=problem_id,
                 course_id=course_id,
                 user_id=int(request.user.id or 0),
-                language=serializer.validated_data["language"],
-                source_code=serializer.validated_data["source_code"],
+                language=language,
+                source_code=source_code,
                 is_staff=is_staff,
             )
         )
@@ -433,3 +488,38 @@ class ProblemEditorStateController(ReejudgeAPIView):
             user_id=int(request.user.id or 0),
         )
         return Response(EditorStateResponseSerializer(dto).data, status=status.HTTP_200_OK)
+
+
+class ProblemOutputOnlyInputsController(ReejudgeAPIView):
+    permission_classes = [IsEnrolledOrStaff]
+
+    def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else CustomRunService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        problem_id = self.kwargs.get("problem_id")
+        return self._service.resolve_course_id(problem_id) if isinstance(problem_id, int) else ""
+
+    @extend_schema(
+        tags=["Problems"],
+        summary="Download public input archive for OUTPUT_ONLY problems",
+        description=(
+            "Streams a ZIP archive containing only .in test case files for an OUTPUT_ONLY problem."
+        ),
+        responses={
+            200: OpenApiResponse(response=OpenApiTypes.BINARY, description="ZIP of .in files."),
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, problem_id: int) -> HttpResponse:
+        del request
+        zip_bytes = self._service.get_output_only_inputs_zip(problem_id)
+        response = HttpResponse(zip_bytes, content_type="application/zip")
+        response["Content-Disposition"] = f'attachment; filename="problem-{problem_id}-inputs.zip"'
+        return response
