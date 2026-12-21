@@ -6,16 +6,17 @@ External Online Judge plugin and isolated grading subsystem for **Open edX (`rel
 
 `reejudge` separates LMS request handling from untrusted code execution across three decoupled components:
 
-1. **Host Core (`src/reejudge/` — Python `>= 3.12`, Django + DRF + `XBlock 6.2.0`)**:
+1. **Host Core (`src/reejudge/` — Python `>= 3.11`, Django + DRF + `XBlock >= 5.2.0`)**:
    - Modular monolith with strict one-way layer boundaries (`controllers / edx_bridge / processors / management` → `services` → `repositories` → `builders` → `models` → `core`).
    - 10 dedicated MySQL 8 `oj_*` tables (`InnoDB`, `utf8mb4`), never writing directly to Open edX core tables.
-   - `ReejudgeXBlock` (`ScorableXBlockMixin`, `CompletableXBlockMixin`, `StudioEditableXBlockMixin`, `SafeScoreField`, `web_fragments.fragment.Fragment`, `public_view`) and Course Tabs (`OnlineJudgeAdminTab`, `OnlineJudgeTab`).
+   - Per-language `starter_code` (`C`, `CPP20`, `PY312`), `GET /api/reejudge/v1/problems/{problem_id}/editor-state/` (defaulting to the user's last submission with starter-code fallback), and `DELETE /api/reejudge/v1/custom-runs/{custom_run_id}/`.
+   - `ReejudgeXBlock` (`ScorableXBlockMixin`, `CompletableXBlockMixin`, `StudioEditableXBlockMixin`, `SafeScoreField`, `web_fragments.fragment.Fragment`, `public_view`), Course Tabs (`OnlineJudgeAdminTab`, `OnlineJudgeTab`), and Hybrid Frontend Bridge (`/oj-assets/` & `/oj/` via Tutor Caddy).
    - `reejudge-consumer` (`manage.py reejudge_consume_results`): Two-Phase Grade Sync (`SCORE_PUBLISHED(only_if_higher=False)` + `BlockCompletion`), single-writer 4-metric telemetry, Enqueue & Grade-Sync reconcilers, and symmetric `XAUTOCLAIM` recovery on `oj:results`.
 2. **Communicator (`docker/redis/` — Isolated Redis 7)**:
    - Dedicated Redis 7 instance (`AOF`, `noeviction`, least-privilege ACL users `oj_host` and `oj_worker`), isolated from Tutor's host Redis.
    - Priority streams (`oj:jobs:high`, `oj:jobs:normal`, `oj:jobs:low`), reply stream (`oj:results`), dead-letter queue (`oj:jobs:dlq`), atomic Lua ZSET pending-slot guard (`oj:pending:user:{user_id}`), status cache (`oj:status_cache:{job_id}`), and scoreboard cache (`oj:scoreboard:{contest_id}:{OFFICIAL|FROZEN}`).
 3. **Isolated Grader Worker (`worker/` — Rust + Tokio + Linux `isolate >= v2.0`)**:
-   - Executes untrusted `C`, `C++20`, and `Python 3.12` code inside Linux `isolate` (`cgroups v2`, `--cg-timing`, `--cg-mem`, stack limit `-k`, extra-time grace `-x0.5`, outbound network disabled).
+   - Executes untrusted `C`, `C++20`, and `Python 3.12` code inside Linux `isolate` (`cgroups v2`, `--cg`, `--cg-mem`, stack limit `-k`, extra-time grace `-x0.5`, outbound network disabled).
    - Precompiled `C++20` header (`bits/stdc++.h.gch`) verified with `-H`, Single-Flight HMAC-authenticated bundle cache with LRU quota, native streaming diff & float-epsilon checkers, isolated Custom Checker (`C++20`/`Python 3.12`), and `FakeSandbox` for native macOS development tests.
 
 ---
