@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -108,7 +109,7 @@ impl SolutionCompiler {
             max_processes: profile.compile_processes,
             max_file_size_kb: COMPILE_FSIZE_KB,
             mounts,
-            env: Vec::new(),
+            env: sorted_env_pairs(&profile.compile_env),
             enable_extra_time: false,
         };
         (spec, pch_used)
@@ -138,6 +139,28 @@ pub fn expand_placeholders(args: &[String], source: &str, executable: &str) -> V
                 .replace("{executable}", executable)
         })
         .collect()
+}
+
+pub fn expand_run_command(
+    args: &[String],
+    source: &str,
+    executable: &str,
+    memory_limit_kb: u64,
+) -> Vec<String> {
+    let memory_limit_mb = (memory_limit_kb / 1024).max(16).to_string();
+    expand_placeholders(args, source, executable)
+        .into_iter()
+        .map(|arg| arg.replace("{memory_limit_mb}", &memory_limit_mb))
+        .collect()
+}
+
+pub fn sorted_env_pairs(env_map: &HashMap<String, String>) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = env_map
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    pairs
 }
 
 fn format_compile_log(stdout: &str, stderr: &str) -> String {

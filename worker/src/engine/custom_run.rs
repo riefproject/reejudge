@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use crate::config::{LanguageProfile, LanguagesConfig};
 use crate::contracts::{CustomRunResult, JobLimits, LanguageCode, Verdict};
-use crate::engine::compiler::{expand_placeholders, SolutionCompiler};
+use crate::engine::compiler::{expand_run_command, sorted_env_pairs, SolutionCompiler};
 use crate::error::WorkerError;
 use crate::sandbox::{SandboxFactory, SandboxRunSpec};
 
@@ -30,10 +30,11 @@ pub struct CustomRunOutcome {
 }
 
 pub fn build_execute_spec(profile: &LanguageProfile, limits: &JobLimits) -> SandboxRunSpec {
-    let command = expand_placeholders(
+    let command = expand_run_command(
         &profile.run_command,
         &profile.source_filename,
         &profile.executable_filename,
+        limits.memory_limit_kb,
     );
     SandboxRunSpec {
         command,
@@ -47,7 +48,7 @@ pub fn build_execute_spec(profile: &LanguageProfile, limits: &JobLimits) -> Sand
         max_processes: profile.max_processes,
         max_file_size_kb: EXECUTE_FSIZE_KB,
         mounts: Vec::new(),
-        env: Vec::new(),
+        env: sorted_env_pairs(&profile.run_env),
         enable_extra_time: true,
     }
 }

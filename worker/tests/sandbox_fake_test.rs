@@ -1,6 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use reejudge_worker::contracts::{ExecutionStatus, Verdict};
+use reejudge_worker::config::LanguagesConfig;
+use reejudge_worker::contracts::{ExecutionStatus, JobLimits, LanguageCode, Verdict};
+use reejudge_worker::engine::compiler::{expand_run_command, sorted_env_pairs};
+use reejudge_worker::engine::custom_run::build_execute_spec;
 use reejudge_worker::sandbox::fake::FakeSandboxFactory;
 use reejudge_worker::sandbox::isolate::build_isolate_run_args;
 use reejudge_worker::sandbox::{
@@ -186,4 +189,39 @@ async fn fake_sandbox_runs_python_handles_tle_rte_reuse_and_raii_drop() {
         !box_dir.exists(),
         "Drop must remove temporary sandbox directory"
     );
+}
+
+#[test]
+fn runtime_command_expands_memory_limit_mb_and_sorts_env() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("languages.toml");
+    let langs = LanguagesConfig::from_path(&path).expect("languages.toml");
+    let limits = JobLimits {
+        time_limit_ms: 2000,
+        memory_limit_kb: 262_144,
+        wall_time_limit_ms: 5000,
+        compile_time_limit_ms: 15_000,
+        compile_memory_limit_kb: 524_288,
+    };
+
+    let java_spec = build_execute_spec(langs.profile(LanguageCode::Java21).expect("java"), &limits);
+    assert!(java_spec.command.contains(&"-Xmx256m".to_string()));
+    assert_eq!(java_spec.max_processes, 32);
+
+    let node_spec = build_execute_spec(langs.profile(LanguageCode::Node22).expect("node"), &limits);
+    assert!(node_spec
+        .command
+        .contains(&"--max-old-space-size=256".to_string()));
+
+    let go_env = sorted_env_pairs(&langs.profile(LanguageCode::Go124).expect("go").compile_env);
+    assert_eq!(
+        go_env,
+        vec![
+            ("GOCACHE".to_string(), "/tmp/gocache".to_string()),
+            ("GOPATH".to_string(), "/tmp/gopath".to_string()),
+            ("HOME".to_string(), "/tmp".to_string()),
+        ]
+    );
+
+    let tiny = expand_run_command(&["-Xmx{memory_limit_mb}m".to_string()], "a", "b", 1024);
+    assert_eq!(tiny, vec!["-Xmx16m".to_string()]);
 }

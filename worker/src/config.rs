@@ -148,15 +148,7 @@ pub struct LanguagesConfig {
 impl LanguagesConfig {
     pub fn from_toml_str(raw: &str) -> Result<Self, WorkerError> {
         let parsed: Self = toml::from_str(raw)?;
-        for required in [
-            LanguageCode::C,
-            LanguageCode::Cpp20,
-            LanguageCode::Py312,
-            LanguageCode::Java21,
-            LanguageCode::Node22,
-            LanguageCode::Go124,
-            LanguageCode::Rust,
-        ] {
+        for required in [LanguageCode::C, LanguageCode::Cpp20, LanguageCode::Py312] {
             if !parsed.languages.contains_key(&required) {
                 return Err(WorkerError::Config(format!(
                     "missing required language profile '{required:?}' in languages.toml"
