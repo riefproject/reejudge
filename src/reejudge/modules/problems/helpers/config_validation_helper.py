@@ -7,6 +7,7 @@ from reejudge.core.enums import (
     CheckerType,
     GradingPolicy,
     LanguageCode,
+    ProblemGradingType,
     ProblemMode,
     ScoringStyle,
     ShowCorrectness,
@@ -33,6 +34,7 @@ MAX_COMPLETION_THRESHOLD = 1.0
 _VALID_LANGUAGES = frozenset(lang.value for lang in LanguageCode)
 _ENUM_FIELDS: dict[str, frozenset[str]] = {
     "mode": frozenset(item.value for item in ProblemMode),
+    "grading_type": frozenset(item.value for item in ProblemGradingType),
     "scoring_style": frozenset(item.value for item in ScoringStyle),
     "grading_policy": frozenset(item.value for item in GradingPolicy),
     "checker_type": frozenset(item.value for item in CheckerType),
@@ -48,6 +50,7 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
         slug=config.slug,
         has_active_bundle=config.active_bundle_id is not None,
         mode=config.mode,
+        grading_type=config.grading_type,
         scoring_style=config.scoring_style,
         allowed_languages=config.allowed_languages,
         allow_custom_run=config.allow_custom_run,

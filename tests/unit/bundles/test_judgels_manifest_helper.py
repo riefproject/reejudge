@@ -140,3 +140,34 @@ def test_repack_bundle_with_manifest_is_sha256_deterministic() -> None:
         assert "manifest.json" in zf.namelist()
         embedded = json.loads(zf.read("manifest.json").decode("utf-8"))
         assert embedded == manifest
+
+
+def test_build_manifest_supports_output_only_and_functional_graders() -> None:
+    out_only = build_judgels_manifest(
+        ["p_1.in", "p_2.in", "scorer.py"],
+        grading_type="OUTPUT_ONLY",
+    )
+    assert out_only["mode"] == "OUTPUT_ONLY"
+    assert out_only["test_groups"][0]["test_cases"][0]["output"] == ""
+
+    with pytest.raises(InvalidZipArchiveError):
+        build_judgels_manifest(["p_1.in"], grading_type="OUTPUT_ONLY")
+
+    func = build_judgels_manifest(
+        [
+            "p_1_1.in",
+            "p_1_1.out",
+            "grader/cpp20/problem.h",
+            "grader/cpp20/grader.cpp",
+            "grader/py312/grader.py",
+        ],
+        grading_type="FUNCTIONAL",
+    )
+    assert func["mode"] == "FUNCTIONAL_WITH_SUBTASKS"
+    assert func["graders"] == {
+        "CPP20": ["grader/cpp20/grader.cpp", "grader/cpp20/problem.h"],
+        "PY312": ["grader/py312/grader.py"],
+    }
+
+    with pytest.raises(InvalidZipArchiveError):
+        build_judgels_manifest(["p_1.in", "p_1.out"], grading_type="FUNCTIONAL")

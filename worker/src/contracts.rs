@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,6 +84,24 @@ pub enum ExecutionStatus {
 pub enum ManifestMode {
     Batch,
     BatchWithSubtasks,
+    OutputOnly,
+    OutputOnlyWithSubtasks,
+    Functional,
+    FunctionalWithSubtasks,
+    Interactive,
+    InteractiveWithSubtasks,
+}
+
+impl ManifestMode {
+    pub fn has_subtasks(self) -> bool {
+        matches!(
+            self,
+            Self::BatchWithSubtasks
+                | Self::OutputOnlyWithSubtasks
+                | Self::FunctionalWithSubtasks
+                | Self::InteractiveWithSubtasks
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -241,4 +261,6 @@ pub struct BundleManifest {
     pub subtasks: Vec<ManifestSubtask>,
     pub test_groups: Vec<ManifestTestGroup>,
     pub custom_scorer: Option<ManifestCustomScorer>,
+    #[serde(default)]
+    pub graders: HashMap<LanguageCode, Vec<String>>,
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,6 +42,7 @@ fn single_case_bundle(input: &[u8], expected: &[u8]) -> (TempDir, BundleManifest
             }],
         }],
         custom_scorer: None,
+        graders: HashMap::new(),
     };
     (dir, manifest)
 }

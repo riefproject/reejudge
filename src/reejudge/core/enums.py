@@ -9,6 +9,13 @@ class ProblemMode(StrEnum):
     CONTEST = "CONTEST"
 
 
+class ProblemGradingType(StrEnum):
+    BATCH = "BATCH"
+    OUTPUT_ONLY = "OUTPUT_ONLY"
+    FUNCTIONAL = "FUNCTIONAL"
+    INTERACTIVE = "INTERACTIVE"
+
+
 class ScoringStyle(StrEnum):
     ICPC = "ICPC"
     IOI = "IOI"

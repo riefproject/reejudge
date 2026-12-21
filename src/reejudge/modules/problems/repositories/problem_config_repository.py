@@ -10,6 +10,7 @@ _UPDATABLE_FIELDS = frozenset(
     {
         "slug",
         "mode",
+        "grading_type",
         "scoring_style",
         "grading_policy",
         "checker_type",
@@ -37,6 +38,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         slug=instance.slug,
         active_bundle_id=instance.active_bundle_id,
         mode=instance.mode,
+        grading_type=instance.grading_type,
         scoring_style=instance.scoring_style,
         grading_policy=instance.grading_policy,
         checker_type=instance.checker_type,

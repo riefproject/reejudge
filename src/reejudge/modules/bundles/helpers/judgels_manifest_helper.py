@@ -8,7 +8,7 @@ import re
 import zipfile
 from typing import Any
 
-from reejudge.core.enums import LanguageCode
+from reejudge.core.enums import LanguageCode, ProblemGradingType
 from reejudge.core.errors.exceptions import InvalidZipArchiveError
 
 _SAMPLE_RE = re.compile(r"^[A-Za-z0-9_-]+_sample_0*(?P<idx>[1-9]\d*)\.(?P<ext>in|out)$")
@@ -21,6 +21,17 @@ _SCORER_LANGUAGES: dict[str, str] = {
     "helpers/scorer.cpp": LanguageCode.CPP20.value,
     "scorer.py": LanguageCode.PY312.value,
     "helpers/scorer.py": LanguageCode.PY312.value,
+}
+_GRADER_DIR_TO_LANGUAGE: dict[str, str] = {lang.value.lower(): lang.value for lang in LanguageCode}
+_MODE_TABLE: dict[tuple[str, bool], str] = {
+    (ProblemGradingType.BATCH.value, False): "BATCH",
+    (ProblemGradingType.BATCH.value, True): "BATCH_WITH_SUBTASKS",
+    (ProblemGradingType.OUTPUT_ONLY.value, False): "OUTPUT_ONLY",
+    (ProblemGradingType.OUTPUT_ONLY.value, True): "OUTPUT_ONLY_WITH_SUBTASKS",
+    (ProblemGradingType.FUNCTIONAL.value, False): "FUNCTIONAL",
+    (ProblemGradingType.FUNCTIONAL.value, True): "FUNCTIONAL_WITH_SUBTASKS",
+    (ProblemGradingType.INTERACTIVE.value, False): "INTERACTIVE",
+    (ProblemGradingType.INTERACTIVE.value, True): "INTERACTIVE_WITH_SUBTASKS",
 }
 MANIFEST_FILENAME = "manifest.json"
 _DETERMINISTIC_ZIP_TIME = (2020, 1, 1, 0, 0, 0)
@@ -53,6 +64,17 @@ def _detect_custom_scorer(entries: list[str]) -> dict[str, str] | None:
     return {"path": found[0], "language": _SCORER_LANGUAGES[found[0]]} if found else None
 
 
+def _detect_graders(entries: list[str]) -> dict[str, list[str]]:
+    graders: dict[str, list[str]] = {}
+    for path in sorted(entries):
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[0] == "grader":
+            lang_code = _GRADER_DIR_TO_LANGUAGE.get(parts[1].lower())
+            if lang_code is not None:
+                graders.setdefault(lang_code, []).append(path)
+    return graders
+
+
 def _build_subtasks(
     subtask_ids: list[int],
     subtask_points: dict[int, float] | None,
@@ -76,9 +98,25 @@ def _build_subtasks(
     return subtasks
 
 
+def _validate_testcase_pairs(
+    grouped: dict[int, dict[int, dict[str, str]]],
+    *,
+    allow_missing_output: bool,
+) -> None:
+    for gid, cases in grouped.items():
+        for idx, pair in cases.items():
+            if "in" not in pair or (not allow_missing_output and "out" not in pair):
+                raise InvalidZipArchiveError(
+                    "Unmatched .in/.out test case.",
+                    details={"group_id": gid, "case_index": idx},
+                )
+
+
 def build_judgels_manifest(
     entries: list[str],
     subtask_points: dict[int, float] | None = None,
+    *,
+    grading_type: str = ProblemGradingType.BATCH.value,
 ) -> dict[str, Any]:
     grouped: dict[int, dict[int, dict[str, str]]] = {}
     for path in entries:
@@ -91,13 +129,17 @@ def build_judgels_manifest(
             raise InvalidZipArchiveError("Duplicate test case index.", details={"entry": path})
         pair[ext] = path
 
-    for gid, cases in grouped.items():
-        for idx, pair in cases.items():
-            if "in" not in pair or "out" not in pair:
-                raise InvalidZipArchiveError(
-                    "Unmatched .in/.out test case.",
-                    details={"group_id": gid, "case_index": idx},
-                )
+    scorer = _detect_custom_scorer(entries)
+    graders = _detect_graders(entries)
+    allow_missing_output = (
+        grading_type == ProblemGradingType.OUTPUT_ONLY.value and scorer is not None
+    )
+    _validate_testcase_pairs(grouped, allow_missing_output=allow_missing_output)
+
+    if grading_type == ProblemGradingType.FUNCTIONAL.value and not graders:
+        raise InvalidZipArchiveError(
+            "Functional problems require grader/<lang>/ files inside the ZIP archive."
+        )
 
     has_batch, subtask_ids = (-1 in grouped), sorted(gid for gid in grouped if gid > 0)
     if has_batch and subtask_ids:
@@ -109,18 +151,25 @@ def build_judgels_manifest(
         {
             "id": gid,
             "test_cases": [
-                {"case_index": idx, "input": p["in"], "output": p["out"], "subtask_ids": [gid]}
+                {
+                    "case_index": idx,
+                    "input": p["in"],
+                    "output": p.get("out", ""),
+                    "subtask_ids": [gid],
+                }
                 for idx, p in sorted(grouped[gid].items())
             ],
         }
         for gid in sorted(grouped)
     ]
+    mode = _MODE_TABLE.get((grading_type, bool(subtask_ids)), "BATCH")
     return {
         "schema_version": 1,
-        "mode": "BATCH_WITH_SUBTASKS" if subtask_ids else "BATCH",
+        "mode": mode,
         "subtasks": _build_subtasks(subtask_ids, subtask_points) if subtask_ids else [],
         "test_groups": test_groups,
-        "custom_scorer": _detect_custom_scorer(entries),
+        "custom_scorer": scorer,
+        "graders": graders,
     }
 
 

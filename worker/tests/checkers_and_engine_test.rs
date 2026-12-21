@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -202,6 +203,7 @@ async fn batch_engine_subtask_skp_min_aggregator_and_normalization() {
             },
         ],
         custom_scorer: None,
+        graders: HashMap::new(),
     };
 
     let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));
@@ -290,6 +292,7 @@ async fn batch_engine_non_subtask_sum_vs_icpc_and_custom_run() {
             ],
         }],
         custom_scorer: None,
+        graders: HashMap::new(),
     };
 
     let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));

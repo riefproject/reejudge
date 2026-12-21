@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 
+from reejudge.core.enums import ProblemGradingType
 from reejudge.core.types import UNSET, MaybeUnset
 
 
@@ -31,6 +32,7 @@ class ProblemConfigDTO:
     created_at: datetime
     updated_at: datetime
     starter_code: dict[str, str] = field(default_factory=dict)
+    grading_type: str = ProblemGradingType.BATCH.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,12 +49,14 @@ class ProblemSummaryDTO:
     max_score: float
     due_date: datetime | None
     starter_code: dict[str, str] = field(default_factory=dict)
+    grading_type: str = ProblemGradingType.BATCH.value
 
 
 @dataclass(frozen=True, slots=True)
 class UpdateProblemConfigDTO:
     slug: MaybeUnset[str] = UNSET
     mode: MaybeUnset[str] = UNSET
+    grading_type: MaybeUnset[str] = UNSET
     scoring_style: MaybeUnset[str] = UNSET
     grading_policy: MaybeUnset[str] = UNSET
     checker_type: MaybeUnset[str] = UNSET

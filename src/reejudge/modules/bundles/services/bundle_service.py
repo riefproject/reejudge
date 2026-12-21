@@ -110,6 +110,7 @@ class BundleService:
         manifest = build_judgels_manifest(
             [entry.path for entry in entries],
             subtask_points=dto.subtask_points,
+            grading_type=problem.grading_type,
         )
         bundle_bytes, sha256 = repack_bundle_with_manifest(dto.archive_bytes, manifest)
 
@@ -171,6 +172,7 @@ class BundleService:
 
         config_update = UpdateProblemConfigDTO(
             mode=source.mode,
+            grading_type=source.grading_type,
             scoring_style=source.scoring_style,
             grading_policy=source.grading_policy,
             checker_type=source.checker_type,

@@ -6,6 +6,7 @@ from reejudge.core.enums import (
     CheckerType,
     GradingPolicy,
     LanguageCode,
+    ProblemGradingType,
     ProblemMode,
     ScoringStyle,
     ShowCorrectness,
@@ -33,6 +34,11 @@ class ProblemConfig(models.Model):
         max_length=16,
         choices=[(m.value, m.value) for m in ProblemMode],
         default=ProblemMode.PRACTICE.value,
+    )
+    grading_type = models.CharField(
+        max_length=16,
+        choices=[(t.value, t.value) for t in ProblemGradingType],
+        default=ProblemGradingType.BATCH.value,
     )
     scoring_style = models.CharField(
         max_length=16,

@@ -7,6 +7,7 @@ from rest_framework import serializers
 from reejudge.core.enums import (
     CheckerType,
     GradingPolicy,
+    ProblemGradingType,
     ProblemMode,
     ScoringStyle,
     ShowCorrectness,
@@ -27,6 +28,10 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
     mode = serializers.ChoiceField(
         choices=[item.value for item in ProblemMode],
+        required=False,
+    )
+    grading_type = serializers.ChoiceField(
+        choices=[item.value for item in ProblemGradingType],
         required=False,
     )
     scoring_style = serializers.ChoiceField(

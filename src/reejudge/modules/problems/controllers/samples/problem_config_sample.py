@@ -11,6 +11,7 @@ PROBLEM_SUMMARY_RESPONSE_EXAMPLE = OpenApiExample(
         "slug": "a-plus-b",
         "has_active_bundle": True,
         "mode": "PRACTICE",
+        "grading_type": "BATCH",
         "scoring_style": "IOI",
         "allowed_languages": ["C", "CPP20", "PY312"],
         "starter_code": {
@@ -33,6 +34,7 @@ PROBLEM_CONFIG_RESPONSE_EXAMPLE = OpenApiExample(
         "slug": "a-plus-b",
         "active_bundle_id": 12,
         "mode": "PRACTICE",
+        "grading_type": "BATCH",
         "scoring_style": "IOI",
         "grading_policy": "BEST_SCORE",
         "checker_type": "DIFF",
@@ -61,6 +63,7 @@ UPDATE_PROBLEM_CONFIG_REQUEST_EXAMPLE = OpenApiExample(
     name="UpdateProblemConfigRequest",
     value={
         "mode": "EXAM",
+        "grading_type": "BATCH",
         "scoring_style": "IOI",
         "grading_policy": "BEST_SCORE",
         "checker_type": "FLOAT_EPSILON",

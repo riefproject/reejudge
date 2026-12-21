@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -86,6 +87,7 @@ fn write_bundle_with_scorer(root: &Path, scorer_source: &str) -> (PathBuf, Bundl
             path: "scorer.py".to_string(),
             language: LanguageCode::Py312,
         }),
+        graders: HashMap::new(),
     };
     (bundle_dir, manifest)
 }

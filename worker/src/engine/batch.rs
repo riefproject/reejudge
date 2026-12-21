@@ -9,8 +9,7 @@ use crate::checker::{build_builtin_checker, Checker, CheckerOutcome};
 use crate::config::{LanguageProfile, LanguagesConfig};
 use crate::contracts::{
     BundleManifest, CheckerType, GradingResultDetails, JobLimits, JobScoring, LanguageCode,
-    ManifestMode, ManifestTestCase, ManifestTestGroup, ScoringStyle, TestCaseResult,
-    TestGroupResult, Verdict,
+    ManifestTestCase, ManifestTestGroup, ScoringStyle, TestCaseResult, TestGroupResult, Verdict,
 };
 use crate::engine::aggregator::{
     aggregate_batch_sum, aggregate_icpc, aggregate_subtasks_min, AggregatedGrade,
@@ -241,19 +240,17 @@ fn record_failed_subtasks(
     }
 }
 
-fn aggregate_grade(
+pub(crate) fn aggregate_grade(
     scoring: &JobScoring,
     manifest: &BundleManifest,
     test_data_results: &[TestGroupResult],
 ) -> AggregatedGrade {
-    match (scoring.style, manifest.mode) {
-        (ScoringStyle::Icpc, _) => aggregate_icpc(test_data_results, scoring.max_score),
-        (ScoringStyle::Ioi, ManifestMode::BatchWithSubtasks) => {
+    match scoring.style {
+        ScoringStyle::Icpc => aggregate_icpc(test_data_results, scoring.max_score),
+        ScoringStyle::Ioi if manifest.mode.has_subtasks() => {
             aggregate_subtasks_min(&manifest.subtasks, test_data_results, scoring.max_score)
         }
-        (ScoringStyle::Ioi, ManifestMode::Batch) => {
-            aggregate_batch_sum(test_data_results, scoring.max_score)
-        }
+        ScoringStyle::Ioi => aggregate_batch_sum(test_data_results, scoring.max_score),
     }
 }
 
