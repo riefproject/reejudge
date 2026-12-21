@@ -1,4 +1,5 @@
 pub mod fake;
+pub mod interactive_pipe;
 pub mod isolate;
 
 use std::fs;
@@ -107,6 +108,11 @@ pub trait Sandbox: Send + Sync {
         &'a self,
         spec: &'a SandboxRunSpec,
     ) -> BoxFuture<'a, Result<SandboxRunOutput, WorkerError>>;
+
+    fn spawn_piped(
+        &self,
+        spec: &SandboxRunSpec,
+    ) -> Result<interactive_pipe::PipedProcess, WorkerError>;
 }
 
 pub trait SandboxFactory: Send + Sync {

@@ -218,6 +218,21 @@ impl BatchEngine {
         .await
     }
 
+    pub async fn grade_interactive(
+        &self,
+        slot_index: u32,
+        req: &GradeRequest,
+    ) -> Result<GradeOutcome, WorkerError> {
+        crate::engine::interactive::grade_interactive(
+            &self.sandbox_factory,
+            &self.compiler,
+            &self.languages,
+            slot_index,
+            req,
+        )
+        .await
+    }
+
     pub async fn run_functional_custom(
         &self,
         slot_index: u32,

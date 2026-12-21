@@ -1,15 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command as StdCommand;
+use std::process::{Command as StdCommand, Stdio};
 
 use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::error::WorkerError;
 use crate::sandbox::{
-    map_meta_to_execution_result, map_meta_to_verdict, parse_isolate_meta, read_optional_box_file,
-    truncate_utf8_bytes, BoxFuture, Sandbox, SandboxFactory, SandboxRunOutput, SandboxRunSpec,
-    DEFAULT_OUTPUT_TRUNCATE_BYTES, EXTRA_TIME_GRACE_SECS,
+    interactive_pipe::PipedProcess, map_meta_to_execution_result, map_meta_to_verdict,
+    parse_isolate_meta, read_optional_box_file, truncate_utf8_bytes, BoxFuture, Sandbox,
+    SandboxFactory, SandboxRunOutput, SandboxRunSpec, DEFAULT_OUTPUT_TRUNCATE_BYTES,
+    EXTRA_TIME_GRACE_SECS,
 };
 
 pub const DEFAULT_ISOLATE_BIN: &str = "isolate";
@@ -154,6 +155,36 @@ impl Sandbox for IsolateSandbox {
         spec: &'a SandboxRunSpec,
     ) -> BoxFuture<'a, Result<SandboxRunOutput, WorkerError>> {
         Box::pin(async move { self.run_inner(spec).await })
+    }
+
+    fn spawn_piped(&self, spec: &SandboxRunSpec) -> Result<PipedProcess, WorkerError> {
+        if spec.command.is_empty() {
+            return Err(WorkerError::InvalidInput(
+                "sandbox command must not be empty".to_string(),
+            ));
+        }
+        let meta_path = std::env::temp_dir().join(format!(
+            "reejudge-meta-{}-{}.txt",
+            self.box_id,
+            Uuid::new_v4()
+        ));
+        let args = build_isolate_run_args(self.box_id, &meta_path, spec);
+        let child = Command::new(&self.isolate_bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|err| WorkerError::Sandbox(format!("failed to spawn isolate: {err}")))?;
+        Ok(PipedProcess {
+            child,
+            work_dir: self.work_dir.clone(),
+            meta_path: Some(meta_path),
+            time_limit_ms: spec.time_limit_ms,
+            wall_time_limit_ms: spec.wall_time_limit_ms,
+            memory_limit_kb: spec.memory_limit_kb,
+            stderr_file: spec.stderr_file.clone(),
+        })
     }
 }
 

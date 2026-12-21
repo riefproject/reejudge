@@ -138,6 +138,7 @@ impl JobDispatcher {
         let outcome = match msg.grading_type.as_str() {
             "BLACKBOX_OUTPUT_ONLY" => self.engine.grade_output_only(slot_index, &req).await?,
             "BLACKBOX_FUNCTIONAL" => self.engine.grade_functional(slot_index, &req).await?,
+            "BLACKBOX_INTERACTIVE" => self.engine.grade_interactive(slot_index, &req).await?,
             _ => self.engine.grade_submission(slot_index, &req).await?,
         };
         let telemetry = self.build_telemetry(

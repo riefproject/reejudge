@@ -1,16 +1,16 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, Instant};
 
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::error::WorkerError;
 use crate::sandbox::{
+    interactive_pipe::{wait_child_with_timeout, PipedProcess},
     map_meta_to_execution_result, map_meta_to_verdict, read_optional_box_file, truncate_utf8_bytes,
-    validate_relative_name, BoxFuture, Sandbox, SandboxFactory, SandboxMeta, SandboxRunOutput,
-    SandboxRunSpec, DEFAULT_OUTPUT_TRUNCATE_BYTES,
+    validate_relative_name, BoxFuture, Sandbox, SandboxFactory, SandboxRunOutput, SandboxRunSpec,
+    DEFAULT_OUTPUT_TRUNCATE_BYTES,
 };
 
 #[derive(Debug, Clone)]
@@ -76,6 +76,40 @@ impl Sandbox for FakeSandbox {
     ) -> BoxFuture<'a, Result<SandboxRunOutput, WorkerError>> {
         Box::pin(async move { self.run_inner(spec).await })
     }
+
+    fn spawn_piped(&self, spec: &SandboxRunSpec) -> Result<PipedProcess, WorkerError> {
+        let Some((program, args)) = spec.command.split_first() else {
+            return Err(WorkerError::InvalidInput(
+                "sandbox command must not be empty".to_string(),
+            ));
+        };
+        let mut cmd = Command::new(program);
+        cmd.args(args)
+            .current_dir(&self.work_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        for (k, v) in &spec.env {
+            cmd.env(k, v);
+        }
+        if let Some(stderr_rel) = &spec.stderr_file {
+            let stderr_path = self.work_dir.join(validate_relative_name(stderr_rel)?);
+            cmd.stderr(Stdio::from(File::create(stderr_path)?));
+        } else {
+            cmd.stderr(Stdio::piped());
+        }
+        let child = cmd.spawn().map_err(|err| {
+            WorkerError::Sandbox(format!("failed to spawn command '{program}': {err}"))
+        })?;
+        Ok(PipedProcess {
+            child,
+            work_dir: self.work_dir.clone(),
+            meta_path: None,
+            time_limit_ms: spec.time_limit_ms,
+            wall_time_limit_ms: spec.wall_time_limit_ms,
+            memory_limit_kb: spec.memory_limit_kb,
+            stderr_file: spec.stderr_file.clone(),
+        })
+    }
 }
 
 impl FakeSandbox {
@@ -96,7 +130,7 @@ impl FakeSandbox {
         let mut child = cmd.spawn().map_err(|err| {
             WorkerError::Sandbox(format!("failed to spawn command '{program}': {err}"))
         })?;
-        let meta = wait_with_timeout(&mut child, spec.time_limit_ms.max(1)).await?;
+        let meta = wait_child_with_timeout(&mut child, spec.time_limit_ms.max(1)).await?;
 
         let stdout_bytes = read_optional_box_file(&self.work_dir, spec.stdout_file.as_deref())?;
         let stderr_bytes = read_optional_box_file(&self.work_dir, spec.stderr_file.as_deref())?;
@@ -137,49 +171,4 @@ impl FakeSandbox {
 
         Ok(())
     }
-}
-
-async fn wait_with_timeout(child: &mut Child, timeout_ms: u64) -> Result<SandboxMeta, WorkerError> {
-    let started = Instant::now();
-    let timed = tokio::time::timeout(Duration::from_millis(timeout_ms), child.wait()).await;
-    let elapsed_ms = started.elapsed().as_millis() as u64;
-
-    let mut meta = SandboxMeta {
-        time_ms: elapsed_ms,
-        wall_time_ms: elapsed_ms,
-        ..SandboxMeta::default()
-    };
-
-    match timed {
-        Ok(Ok(exit_status)) => {
-            if let Some(code) = exit_status.code() {
-                meta.exit_code = Some(code);
-                if code != 0 {
-                    meta.status = Some("RE".to_string());
-                }
-            } else {
-                meta.status = Some("SG".to_string());
-                meta.killed = true;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::ExitStatusExt;
-                    meta.exit_signal = exit_status.signal();
-                }
-            }
-        }
-        Ok(Err(err)) => {
-            return Err(WorkerError::Sandbox(format!(
-                "failed waiting on sandboxed process: {err}"
-            )));
-        }
-        Err(_) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            meta.status = Some("TO".to_string());
-            meta.killed = true;
-            meta.time_ms = timeout_ms;
-        }
-    }
-
-    Ok(meta)
 }
