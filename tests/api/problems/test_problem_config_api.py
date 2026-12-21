@@ -185,7 +185,7 @@ def test_admin_problem_config_starter_code_lifecycle_and_validation(
 
     invalid_lang = client.put(
         admin_url,
-        {"starter_code": {"RUST": "fn main() {}"}},
+        {"starter_code": {"KOTLIN": "fun main() {}"}},
         format="json",
     )
     assert invalid_lang.status_code == 400

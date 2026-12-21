@@ -8,6 +8,14 @@ pub enum LanguageCode {
     Cpp20,
     #[serde(rename = "PY312")]
     Py312,
+    #[serde(rename = "JAVA21")]
+    Java21,
+    #[serde(rename = "NODE22")]
+    Node22,
+    #[serde(rename = "GO124")]
+    Go124,
+    #[serde(rename = "RUST")]
+    Rust,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

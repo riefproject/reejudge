@@ -231,3 +231,21 @@ fn verdict_precedence_matches_specification() {
         assert!(pair[0] < pair[1], "{:?} must be < {:?}", pair[0], pair[1]);
     }
 }
+
+#[test]
+fn all_seven_language_codes_round_trip() {
+    let cases = [
+        ("\"C\"", LanguageCode::C),
+        ("\"CPP20\"", LanguageCode::Cpp20),
+        ("\"PY312\"", LanguageCode::Py312),
+        ("\"JAVA21\"", LanguageCode::Java21),
+        ("\"NODE22\"", LanguageCode::Node22),
+        ("\"GO124\"", LanguageCode::Go124),
+        ("\"RUST\"", LanguageCode::Rust),
+    ];
+    for (wire, expected) in cases {
+        let parsed: LanguageCode = serde_json::from_str(wire).expect("decode language");
+        assert_eq!(parsed, expected);
+        assert_eq!(serde_json::to_string(&parsed).expect("encode"), wire);
+    }
+}

@@ -79,6 +79,8 @@ def test_validate_source_code_and_custom_input_utf8_byte_limits() -> None:
 
 def test_validate_allowed_language_and_priority_mapping() -> None:
     assert validate_allowed_language("CPP20", ("C", "CPP20")) == "CPP20"
+    for lang in ("JAVA21", "NODE22", "GO124", "RUST"):
+        assert validate_allowed_language(lang, ("JAVA21", "NODE22", "GO124", "RUST")) == lang
 
     with pytest.raises(InvalidLanguageError):
         validate_allowed_language("PY312", ("C", "CPP20"))

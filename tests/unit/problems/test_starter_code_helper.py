@@ -19,12 +19,20 @@ def test_validate_and_normalize_starter_code_accepts_valid_map_and_strips_blank(
             "C": "int main(void) { return 0; }\n",
             "CPP20": "",
             "PY312": "print(input())\n",
+            "JAVA21": "public class Main {}\n",
+            "NODE22": "console.log(1);\n",
+            "GO124": "package main\n",
+            "RUST": "fn main() {}\n",
         },
         max_source_bytes=1024,
     )
     assert normalized == {
         "C": "int main(void) { return 0; }\n",
         "PY312": "print(input())\n",
+        "JAVA21": "public class Main {}\n",
+        "NODE22": "console.log(1);\n",
+        "GO124": "package main\n",
+        "RUST": "fn main() {}\n",
     }
 
 

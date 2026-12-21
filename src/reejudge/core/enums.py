@@ -35,6 +35,10 @@ class LanguageCode(StrEnum):
     C = "C"
     CPP20 = "CPP20"
     PY312 = "PY312"
+    JAVA21 = "JAVA21"
+    NODE22 = "NODE22"
+    GO124 = "GO124"
+    RUST = "RUST"
 
 
 class JobKind(StrEnum):
