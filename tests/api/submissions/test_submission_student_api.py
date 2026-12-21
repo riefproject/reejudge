@@ -217,6 +217,19 @@ def test_student_submit_custom_run_polling_and_samples_api(
     assert other_status.status_code == 403
     assert other_status.json()["error"]["code"] == "PERMISSION_DENIED"
 
+    course_staff = User.objects.create_user(username="stud_course_staff", password="secret")
+    course_staff.staff_course_ids = {"course-v1:Org+CS101+2026"}  # type: ignore[attr-defined]
+    client.force_authenticate(user=course_staff)
+    course_staff_status = client.get(
+        f"/api/reejudge/v1/submissions/{sub_body['submission_id']}/status/"
+    )
+    assert course_staff_status.status_code == 200
+    assert course_staff_status.json()["is_masked"] is False
+    course_staff_crun = client.get(
+        f"/api/reejudge/v1/custom-runs/{crun_body['custom_run_id']}/status/"
+    )
+    assert course_staff_crun.status_code == 200
+
     client.force_authenticate(user=staff)
     staff_status = client.get(f"/api/reejudge/v1/submissions/{sub_body['submission_id']}/status/")
     assert staff_status.status_code == 200

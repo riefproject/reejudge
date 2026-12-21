@@ -148,3 +148,14 @@ class StatusPollingService:
         ):
             return replace(run, status=GradingStatus.RUNNING.value)
         return run
+
+    def resolve_course_id_for_submission(self, submission_id: int) -> str:
+        record = self._submission_repo.get_submission_with_latest_run(submission_id)
+        return record.course_id if record is not None else ""
+
+    def resolve_course_id_for_custom_run(self, custom_run_id: int) -> str:
+        run = self._custom_run_repo.get_by_id(custom_run_id)
+        if run is None:
+            return ""
+        problem = self._problem_repo.get_by_id(run.problem_id)
+        return problem.course_id if problem is not None else ""

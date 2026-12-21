@@ -224,6 +224,13 @@ class SubmissionStatusController(ReejudgeAPIView):
         super().__init__(**kwargs)
         self._service = service if service is not None else StatusPollingService()
 
+    def get_course_id(self, request: Request) -> str:
+        del request
+        submission_id = self.kwargs.get("submission_id")
+        if isinstance(submission_id, int):
+            return self._service.resolve_course_id_for_submission(submission_id)
+        return ""
+
     @extend_schema(
         tags=["Submissions"],
         summary="Lightweight read-only status polling for an official submission",
@@ -236,7 +243,8 @@ class SubmissionStatusController(ReejudgeAPIView):
         examples=[SUBMISSION_STATUS_RESPONSE_EXAMPLE],
     )
     def get(self, request: Request, submission_id: int) -> Response:
-        is_staff = _is_actor_staff(request, "", self.access_port)
+        course_id = self.get_course_id(request)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
         dto = self._service.get_submission_status(
             submission_id,
             actor_user_id=int(request.user.id or 0),
@@ -253,6 +261,13 @@ class CustomRunStatusController(ReejudgeAPIView):
         super().__init__(**kwargs)
         self._service = service if service is not None else StatusPollingService()
 
+    def get_course_id(self, request: Request) -> str:
+        del request
+        custom_run_id = self.kwargs.get("custom_run_id")
+        if isinstance(custom_run_id, int):
+            return self._service.resolve_course_id_for_custom_run(custom_run_id)
+        return ""
+
     @extend_schema(
         tags=["Custom Runs"],
         summary="Lightweight read-only status polling for a custom run",
@@ -265,7 +280,8 @@ class CustomRunStatusController(ReejudgeAPIView):
         examples=[CUSTOM_RUN_STATUS_RESPONSE_EXAMPLE],
     )
     def get(self, request: Request, custom_run_id: int) -> Response:
-        is_staff = _is_actor_staff(request, "", self.access_port)
+        course_id = self.get_course_id(request)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
         dto = self._service.get_custom_run_status(
             custom_run_id,
             actor_user_id=int(request.user.id or 0),

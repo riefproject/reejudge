@@ -7,6 +7,7 @@ from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 from rest_framework.views import APIView
 
+from reejudge.core.interfaces import OpenEdxOrDjangoAccessAdapter
 from reejudge.core.permissions import (
     IsCourseStaff,
     IsEnrolledOrStaff,
@@ -78,3 +79,11 @@ def test_is_submission_owner_or_staff_enforces_object_ownership() -> None:
     assert perm.has_object_permission(_make_request(owner), view, submission) is True
     assert perm.has_object_permission(_make_request(other), view, submission) is False
     assert perm.has_object_permission(_make_request(staff), view, submission) is True
+
+
+def test_access_adapter_handles_empty_course_id_without_parsing() -> None:
+    adapter = OpenEdxOrDjangoAccessAdapter()
+    learner = _StubUser(id=1, is_authenticated=True)
+
+    assert adapter.is_course_staff(learner, "") is False
+    assert adapter.is_enrolled(learner, "") is False
