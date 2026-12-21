@@ -5,7 +5,9 @@ use crate::checker::custom::{
     is_supported_checker_language, resolve_safe_scorer_path, CHECKER_BOX_SLOT_OFFSET,
 };
 use crate::config::LanguagesConfig;
-use crate::contracts::{BundleManifest, CheckerVerificationResult, JobLimits};
+use crate::contracts::{
+    BundleManifest, CheckerVerificationResult, JobLimits, ManifestCustomScorer,
+};
 use crate::engine::compiler::SolutionCompiler;
 use crate::error::WorkerError;
 use crate::sandbox::{truncate_utf8_bytes, DEFAULT_OUTPUT_TRUNCATE_BYTES};
@@ -25,29 +27,55 @@ pub async fn verify_custom_checker(
     manifest: &BundleManifest,
     limits: &JobLimits,
 ) -> Result<VerifyCheckerOutcome, WorkerError> {
-    let Some(scorer) = manifest.custom_scorer.as_ref() else {
+    verify_helper_program(
+        compiler,
+        languages,
+        slot_index,
+        bundle_dir,
+        manifest.custom_scorer.as_ref(),
+        "manifest does not declare a custom_scorer",
+        "custom checker",
+        "Custom checker compiled and passed verification.",
+        limits,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn verify_helper_program(
+    compiler: &SolutionCompiler,
+    languages: &LanguagesConfig,
+    slot_index: u32,
+    bundle_dir: &Path,
+    program: Option<&ManifestCustomScorer>,
+    missing_msg: &str,
+    program_label: &str,
+    success_msg: &str,
+    limits: &JobLimits,
+) -> Result<VerifyCheckerOutcome, WorkerError> {
+    let Some(prog) = program else {
         return Ok(VerifyCheckerOutcome {
             result: CheckerVerificationResult {
                 passed: false,
-                log: "manifest does not declare a custom_scorer".to_string(),
+                log: missing_msg.to_string(),
             },
             compile_ms: 0,
             pch_used: false,
         });
     };
 
-    if !is_supported_checker_language(scorer.language) {
+    if !is_supported_checker_language(prog.language) {
         return Ok(VerifyCheckerOutcome {
             result: CheckerVerificationResult {
                 passed: false,
-                log: format!("unsupported custom checker language: {:?}", scorer.language),
+                log: format!("unsupported {program_label} language: {:?}", prog.language),
             },
             compile_ms: 0,
             pch_used: false,
         });
     }
 
-    let scorer_path = match resolve_safe_scorer_path(bundle_dir, &scorer.path) {
+    let program_path = match resolve_safe_scorer_path(bundle_dir, &prog.path) {
         Ok(path) => path,
         Err(err) => {
             return Ok(VerifyCheckerOutcome {
@@ -64,19 +92,22 @@ pub async fn verify_custom_checker(
         }
     };
 
-    let source = fs::read_to_string(&scorer_path).map_err(|err| {
-        WorkerError::Checker(format!("failed reading scorer '{}': {err}", scorer.path))
+    let source = fs::read_to_string(&program_path).map_err(|err| {
+        WorkerError::Checker(format!(
+            "failed reading {program_label} '{}': {err}",
+            prog.path
+        ))
     })?;
 
-    let profile = languages.profile(scorer.language)?;
+    let profile = languages.profile(prog.language)?;
     let compile_slot = slot_index.saturating_add(CHECKER_BOX_SLOT_OFFSET);
     let compiled = compiler
-        .compile(compile_slot, profile, &source, limits)
+        .compile_helper_program(compile_slot, profile, &source, limits)
         .await?;
 
     let log = if compiled.succeeded {
         if compiled.compilation_output.is_empty() {
-            "Custom checker compiled and passed verification.".to_string()
+            success_msg.to_string()
         } else {
             compiled.compilation_output
         }

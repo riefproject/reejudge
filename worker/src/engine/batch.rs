@@ -19,6 +19,7 @@ use crate::engine::custom_run::{
     build_execute_spec, execute_custom_run, STDIN_FILENAME, STDOUT_FILENAME,
 };
 use crate::engine::verify_checker::{verify_custom_checker, VerifyCheckerOutcome};
+use crate::engine::verify_communicator::verify_communicator;
 use crate::error::WorkerError;
 use crate::sandbox::{Sandbox, SandboxFactory, SandboxRunSpec};
 
@@ -159,6 +160,24 @@ impl BatchEngine {
         limits: &JobLimits,
     ) -> Result<VerifyCheckerOutcome, WorkerError> {
         verify_custom_checker(
+            &self.compiler,
+            &self.languages,
+            slot_index,
+            bundle_dir,
+            manifest,
+            limits,
+        )
+        .await
+    }
+
+    pub async fn verify_communicator(
+        &self,
+        slot_index: u32,
+        bundle_dir: &Path,
+        manifest: &BundleManifest,
+        limits: &JobLimits,
+    ) -> Result<VerifyCheckerOutcome, WorkerError> {
+        verify_communicator(
             &self.compiler,
             &self.languages,
             slot_index,

@@ -42,6 +42,7 @@ fn single_case_bundle(input: &[u8], expected: &[u8]) -> (TempDir, BundleManifest
             }],
         }],
         custom_scorer: None,
+        communicator: None,
         graders: HashMap::new(),
     };
     (dir, manifest)
@@ -375,6 +376,7 @@ async fn isolate_linux_functional_cpp20_grades_ac_wa_and_ce() {
             }],
         }],
         custom_scorer: None,
+        communicator: None,
         graders,
     };
 

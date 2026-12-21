@@ -56,7 +56,9 @@ COPY languages.toml /opt/reejudge/languages.toml
 COPY scripts/build-pch.sh /opt/reejudge/build-pch.sh
 RUN chmod +x /opt/reejudge/build-pch.sh \
     && /opt/reejudge/build-pch.sh /opt/reejudge/languages.toml /opt/reejudge/pch \
-    && mkdir -p /var/cache/reejudge/bundles /var/local/lib/isolate
+    && mkdir -p /opt/reejudge/include /var/cache/reejudge/bundles /var/local/lib/isolate \
+    && curl -fsSL https://raw.githubusercontent.com/MikeMirzayanov/testlib/0.9.40/testlib.h -o /opt/reejudge/include/testlib.h \
+    && chmod 644 /opt/reejudge/include/testlib.h
 
 ENV WORKER_CONCURRENCY=1 \
     SANDBOX_MODE=isolate \

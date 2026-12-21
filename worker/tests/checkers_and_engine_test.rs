@@ -203,6 +203,7 @@ async fn batch_engine_subtask_skp_min_aggregator_and_normalization() {
             },
         ],
         custom_scorer: None,
+        communicator: None,
         graders: HashMap::new(),
     };
 
@@ -292,6 +293,7 @@ async fn batch_engine_non_subtask_sum_vs_icpc_and_custom_run() {
             ],
         }],
         custom_scorer: None,
+        communicator: None,
         graders: HashMap::new(),
     };
 
@@ -384,6 +386,7 @@ async fn output_only_engine_grades_json_outputs_and_handles_missing_cases() {
             ],
         }],
         custom_scorer: None,
+        communicator: None,
         graders: HashMap::new(),
     };
 
@@ -457,6 +460,7 @@ async fn functional_engine_grades_python_grader_and_custom_run() {
             }],
         }],
         custom_scorer: None,
+        communicator: None,
         graders,
     };
 

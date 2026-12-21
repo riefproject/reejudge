@@ -15,6 +15,7 @@ const COMPILE_FSIZE_KB: u64 = 65_536;
 const COMPILE_WALL_EXTRA_MS: u64 = 5_000;
 const COMPILE_OUT_FILENAME: &str = "compile.out";
 const COMPILE_ERR_FILENAME: &str = "compile.err";
+const DEFAULT_INCLUDE_DIR: &str = "/opt/reejudge/include";
 
 #[derive(Debug, Clone)]
 pub struct CompileOutcome {
@@ -45,7 +46,18 @@ impl SolutionCompiler {
         source_code: &str,
         limits: &JobLimits,
     ) -> Result<CompileOutcome, WorkerError> {
-        self.compile_with_support_files(slot_index, profile, source_code, &[], limits)
+        self.compile_internal(slot_index, profile, source_code, &[], limits, false)
+            .await
+    }
+
+    pub async fn compile_helper_program(
+        &self,
+        slot_index: u32,
+        profile: &LanguageProfile,
+        source_code: &str,
+        limits: &JobLimits,
+    ) -> Result<CompileOutcome, WorkerError> {
+        self.compile_internal(slot_index, profile, source_code, &[], limits, true)
             .await
     }
 
@@ -56,6 +68,26 @@ impl SolutionCompiler {
         source_code: &str,
         support_files: &[(String, Vec<u8>)],
         limits: &JobLimits,
+    ) -> Result<CompileOutcome, WorkerError> {
+        self.compile_internal(
+            slot_index,
+            profile,
+            source_code,
+            support_files,
+            limits,
+            false,
+        )
+        .await
+    }
+
+    async fn compile_internal(
+        &self,
+        slot_index: u32,
+        profile: &LanguageProfile,
+        source_code: &str,
+        support_files: &[(String, Vec<u8>)],
+        limits: &JobLimits,
+        mount_helper_include: bool,
     ) -> Result<CompileOutcome, WorkerError> {
         let compile_box = self.sandbox_factory.create_box(slot_index)?;
         for (name, bytes) in support_files {
@@ -68,7 +100,8 @@ impl SolutionCompiler {
             .map(|(name, _)| name.clone())
             .filter(|name| is_compilable_source_file(name, &profile.source_filename))
             .collect();
-        let (spec, pch_used) = self.build_compile_spec(profile, &extra_sources, limits);
+        let (spec, pch_used) =
+            self.build_compile_spec(profile, &extra_sources, limits, mount_helper_include);
         let started = Instant::now();
         let out = compile_box.run(&spec).await?;
         let compile_ms = started.elapsed().as_millis() as u64;
@@ -99,6 +132,7 @@ impl SolutionCompiler {
         profile: &LanguageProfile,
         extra_sources: &[String],
         limits: &JobLimits,
+        mount_helper_include: bool,
     ) -> (SandboxRunSpec, bool) {
         let mut command = vec![profile.compiler.clone()];
         let mut mounts = Vec::new();
@@ -108,6 +142,12 @@ impl SolutionCompiler {
         if let Some(mount) = pch_mount {
             command.push(format!("-I{}", mount.sandbox_path));
             mounts.push(mount);
+        }
+        if mount_helper_include {
+            if let Some(include_mount) = resolve_helper_include_mount(profile) {
+                command.push(format!("-I{}", include_mount.sandbox_path));
+                mounts.push(include_mount);
+            }
         }
 
         command.extend(expand_placeholders(
@@ -183,6 +223,23 @@ pub fn sorted_env_pairs(env_map: &HashMap<String, String>) -> Vec<(String, Strin
         .collect();
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
     pairs
+}
+
+fn resolve_helper_include_mount(profile: &LanguageProfile) -> Option<SandboxMount> {
+    if !profile.source_filename.ends_with(".c") && !profile.source_filename.ends_with(".cpp") {
+        return None;
+    }
+    let dir =
+        std::env::var("REEJUDGE_INCLUDE_DIR").unwrap_or_else(|_| DEFAULT_INCLUDE_DIR.to_string());
+    let path = PathBuf::from(&dir);
+    if !path.is_dir() {
+        return None;
+    }
+    Some(SandboxMount {
+        host_path: path,
+        sandbox_path: dir,
+        read_only: true,
+    })
 }
 
 fn is_compilable_source_file(filename: &str, primary_source: &str) -> bool {

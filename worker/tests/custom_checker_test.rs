@@ -87,6 +87,7 @@ fn write_bundle_with_scorer(root: &Path, scorer_source: &str) -> (PathBuf, Bundl
             path: "scorer.py".to_string(),
             language: LanguageCode::Py312,
         }),
+        communicator: None,
         graders: HashMap::new(),
     };
     (bundle_dir, manifest)
@@ -269,6 +270,52 @@ async fn verify_checker_engine_reports_passed_and_syntax_error_log() {
         write_bundle_with_scorer(&tmp.path().join("bad"), "def broken(:\n    pass\n");
     let bad_res = engine
         .verify_checker(1, &bad_dir, &bad_manifest, &default_limits())
+        .await
+        .expect("verify bad");
+    assert!(!bad_res.result.passed);
+    assert!(bad_res.result.log.contains("SyntaxError"));
+}
+
+#[tokio::test]
+async fn verify_communicator_engine_reports_passed_and_syntax_error_log() {
+    let tmp = TempDir::new().expect("tmp");
+    let factory: Arc<dyn SandboxFactory> =
+        Arc::new(FakeSandboxFactory::new(tmp.path().join("boxes"), 0));
+    let engine = BatchEngine::new(factory, test_languages(), PathBuf::from("/no-pch"));
+
+    let ok_dir = tmp.path().join("comm_ok");
+    fs::create_dir_all(&ok_dir).expect("mkdir");
+    fs::write(ok_dir.join("communicator.py"), "print('AC')\n").expect("write");
+    let ok_manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Interactive,
+        subtasks: vec![],
+        test_groups: vec![],
+        custom_scorer: None,
+        communicator: Some(ManifestCustomScorer {
+            path: "communicator.py".into(),
+            language: LanguageCode::Py312,
+        }),
+        graders: HashMap::new(),
+    };
+    let ok_res = engine
+        .verify_communicator(0, &ok_dir, &ok_manifest, &default_limits())
+        .await
+        .expect("verify ok");
+    assert!(ok_res.result.passed);
+
+    let bad_dir = tmp.path().join("comm_bad");
+    fs::create_dir_all(&bad_dir).expect("mkdir");
+    fs::write(bad_dir.join("communicator.py"), "def broken(:\n    pass\n").expect("write");
+    let bad_manifest = BundleManifest {
+        communicator: Some(ManifestCustomScorer {
+            path: "communicator.py".into(),
+            language: LanguageCode::Py312,
+        }),
+        ..ok_manifest
+    };
+    let bad_res = engine
+        .verify_communicator(1, &bad_dir, &bad_manifest, &default_limits())
         .await
         .expect("verify bad");
     assert!(!bad_res.result.passed);

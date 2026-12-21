@@ -101,12 +101,13 @@ impl JobDispatcher {
                     .await
             }
             JobKind::VerifyChecker => {
-                self.execute_verify_checker(slot_index, msg, picked_up_at_ms)
+                self.execute_verify_program(slot_index, msg, picked_up_at_ms, false)
                     .await
             }
-            JobKind::VerifyCommunicator => Err(WorkerError::InvalidInput(
-                "VERIFY_COMMUNICATOR engine not yet wired".into(),
-            )),
+            JobKind::VerifyCommunicator => {
+                self.execute_verify_program(slot_index, msg, picked_up_at_ms, true)
+                    .await
+            }
         }
     }
 
@@ -204,14 +205,15 @@ impl JobDispatcher {
         Ok(result)
     }
 
-    async fn execute_verify_checker(
+    async fn execute_verify_program(
         &self,
         slot_index: u32,
         msg: &GradingJobMessage,
         picked_up_at_ms: i64,
+        is_communicator: bool,
     ) -> Result<GradingResultMessage, WorkerError> {
         let sha256 = msg.bundle_sha256.as_deref().ok_or_else(|| {
-            WorkerError::InvalidInput("VERIFY_CHECKER job missing bundle_sha256".into())
+            WorkerError::InvalidInput(format!("{:?} job missing bundle_sha256", msg.job_kind))
         })?;
         let bundle_dir = self
             .bundle_store
@@ -219,10 +221,15 @@ impl JobDispatcher {
             .await?;
         let manifest = load_bundle_manifest(&bundle_dir)?;
 
-        let outcome = self
-            .engine
-            .verify_checker(slot_index, &bundle_dir, &manifest, &msg.limits)
-            .await?;
+        let outcome = if is_communicator {
+            self.engine
+                .verify_communicator(slot_index, &bundle_dir, &manifest, &msg.limits)
+                .await?
+        } else {
+            self.engine
+                .verify_checker(slot_index, &bundle_dir, &manifest, &msg.limits)
+                .await?
+        };
         let telemetry = self.build_telemetry(
             msg,
             picked_up_at_ms,
