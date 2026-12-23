@@ -6,7 +6,12 @@ from django.core.files.uploadedfile import UploadedFile
 from rest_framework import serializers
 
 from reejudge.core.errors.exceptions import InvalidPayloadError
-from reejudge.modules.bundles.dtos import CopyFromProblemInputDTO, UploadBundleInputDTO
+from reejudge.modules.bundles.dtos import (
+    CopyFromProblemInputDTO,
+    DeleteBundleFileInputDTO,
+    UploadBundleFileInputDTO,
+    UploadBundleInputDTO,
+)
 
 
 class UploadBundleRequestSerializer(serializers.Serializer):
@@ -67,6 +72,59 @@ class UploadBundleRequestSerializer(serializers.Serializer):
         )
 
 
+class UploadBundleFileRequestSerializer(serializers.Serializer):
+    file = serializers.FileField(
+        required=True,
+        help_text="Single test case, helper, scorer, communicator, or grader file.",
+    )
+    path = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text=(
+            "Optional target path, e.g. helpers/scorer.cpp. Defaults to the uploaded filename."
+        ),
+    )
+
+    def to_input_dto(
+        self,
+        *,
+        problem_id: int,
+        bundle_id: int | None,
+        uploaded_by_user_id: int,
+    ) -> UploadBundleFileInputDTO:
+        uploaded: UploadedFile = self.validated_data["file"]
+        raw_path = str(self.validated_data.get("path") or "").strip()
+        return UploadBundleFileInputDTO(
+            problem_id=problem_id,
+            bundle_id=bundle_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            path=raw_path or uploaded.name,
+            file_bytes=uploaded.read(),
+        )
+
+
+class DeleteBundleFileQuerySerializer(serializers.Serializer):
+    path = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        help_text="Path of the file to delete from the problem collection.",
+    )
+
+    def to_input_dto(
+        self,
+        *,
+        problem_id: int,
+        bundle_id: int,
+        uploaded_by_user_id: int,
+    ) -> DeleteBundleFileInputDTO:
+        return DeleteBundleFileInputDTO(
+            problem_id=problem_id,
+            bundle_id=bundle_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            path=str(self.validated_data["path"]),
+        )
+
+
 class CopyFromProblemRequestSerializer(serializers.Serializer):
     source_problem_id = serializers.IntegerField(
         min_value=1,
@@ -84,3 +142,11 @@ class CopyFromProblemRequestSerializer(serializers.Serializer):
             source_problem_id=int(self.validated_data["source_problem_id"]),
             actor_user_id=actor_user_id,
         )
+
+
+class BundleFilePathQuerySerializer(serializers.Serializer):
+    path = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        help_text="Path of a file inside the immutable bundle ZIP archive.",
+    )

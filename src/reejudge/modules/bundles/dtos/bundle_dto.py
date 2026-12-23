@@ -20,6 +20,23 @@ class UploadBundleInputDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class UploadBundleFileInputDTO:
+    problem_id: int
+    bundle_id: int | None
+    uploaded_by_user_id: int
+    path: str
+    file_bytes: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteBundleFileInputDTO:
+    problem_id: int
+    bundle_id: int
+    uploaded_by_user_id: int
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
 class CreateBundleRecordDTO:
     problem_id: int
     sha256: str
@@ -30,6 +47,7 @@ class CreateBundleRecordDTO:
     checker_language: str | None
     verification_status: str
     uploaded_by_user_id: int
+    verification_log: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +65,40 @@ class BundleDTO:
     uploaded_by_user_id: int
     created_at: datetime
     is_active: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class BundleFileEntryDTO:
+    path: str
+    size_bytes: int
+    category: str
+
+
+@dataclass(frozen=True, slots=True)
+class BundleFileListDTO:
+    bundle_id: int
+    problem_id: int
+    sha256: str
+    verification_status: str
+    is_active: bool
+    files: list[BundleFileEntryDTO]
+
+
+@dataclass(frozen=True, slots=True)
+class BundleFileContentDTO:
+    path: str
+    size_bytes: int
+    preview_size_bytes: int
+    is_truncated: bool
+    encoding: str
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class BundleFileDownloadDTO:
+    path: str
+    filename: str
+    content: bytes
 
 
 @dataclass(frozen=True, slots=True)

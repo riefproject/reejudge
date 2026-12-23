@@ -119,6 +119,25 @@ def test_build_manifest_rejects_non_positive_subtask_points() -> None:
         build_judgels_manifest(entries, subtask_points={1: 0.0, 2: 0.0})
 
 
+def test_build_manifest_can_skip_incomplete_testcase_pairs_while_editing() -> None:
+    manifest = build_judgels_manifest(
+        ["p_1_1.in", "p_2_1.in", "p_2_1.out"],
+        allow_incomplete_testcases=True,
+    )
+    assert [group["id"] for group in manifest["test_groups"]] == [2]
+    assert manifest["subtasks"][0]["id"] == 2
+    with pytest.raises(InvalidZipArchiveError):
+        build_judgels_manifest(["p_1_1.in"], allow_incomplete_testcases=True)
+    draft = build_judgels_manifest(
+        [],
+        allow_incomplete_testcases=True,
+        allow_empty_official=True,
+        require_grading_files=False,
+    )
+    assert draft["test_groups"] == []
+    assert draft["subtasks"] == []
+
+
 def test_repack_bundle_with_manifest_is_sha256_deterministic() -> None:
     files = {"testdata/p_1.in": b"5\n", "testdata/p_1.out": b"25\n"}
     manifest = build_judgels_manifest(list(files.keys()))

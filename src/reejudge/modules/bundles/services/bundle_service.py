@@ -4,6 +4,7 @@ import logging
 import re
 import uuid
 from dataclasses import replace
+from pathlib import PurePosixPath
 
 from django.conf import settings
 from django.db import transaction
@@ -18,6 +19,7 @@ from reejudge.core.enums import BundleVerificationStatus, JobPriority
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
     InvalidPayloadError,
+    InvalidZipArchiveError,
     PermissionDeniedError,
     ResourceNotFoundError,
 )
@@ -33,10 +35,27 @@ from reejudge.core.storage_adapter import DjangoBundleStorageAdapter
 from reejudge.modules.bundles.dtos.bundle_dto import (
     BundleDownloadDTO,
     BundleDTO,
+    BundleFileContentDTO,
+    BundleFileDownloadDTO,
+    BundleFileEntryDTO,
+    BundleFileListDTO,
     CopyFromProblemInputDTO,
     CopyFromProblemOutputDTO,
     CreateBundleRecordDTO,
+    DeleteBundleFileInputDTO,
+    UploadBundleFileInputDTO,
     UploadBundleInputDTO,
+)
+from reejudge.modules.bundles.helpers.bundle_file_helper import (
+    MAX_BUNDLE_FILE_PREVIEW_BYTES,
+    classify_bundle_file,
+    encode_file_preview,
+    list_zip_file_entries,
+    normalize_bundle_entry_path,
+    normalize_uploaded_bundle_file_path,
+    read_zip_archive_files,
+    read_zip_file,
+    validate_file_collection_update,
 )
 from reejudge.modules.bundles.helpers.judgels_manifest_helper import (
     MANIFEST_FILENAME,
@@ -44,6 +63,8 @@ from reejudge.modules.bundles.helpers.judgels_manifest_helper import (
     extract_checker_language,
     extract_communicator_language,
     repack_bundle_with_manifest,
+    repack_files_with_manifest,
+    resolve_applicable_subtask_points,
 )
 from reejudge.modules.bundles.helpers.verify_checker_message_helper import (
     build_verify_checker_job_message,
@@ -116,67 +137,15 @@ class BundleService:
         )
         bundle_bytes, sha256 = repack_bundle_with_manifest(dto.archive_bytes, manifest)
 
-        existing = self._bundle_repo.get_by_problem_and_sha256(dto.problem_id, sha256)
-        if existing is not None:
-            return self._handle_existing_bundle(problem, existing, bundle_bytes)
-
-        checker_language = extract_checker_language(manifest)
-        communicator_language = extract_communicator_language(manifest)
-        verify_language = communicator_language or checker_language
-        verification_status = (
-            BundleVerificationStatus.VERIFYING.value
-            if verify_language is not None
-            else BundleVerificationStatus.READY.value
-        )
         file_count = len({entry.path for entry in entries if entry.path != MANIFEST_FILENAME}) + 1
-
-        storage_path = self._storage.save_bundle(dto.problem_id, sha256, bundle_bytes)
-        record = CreateBundleRecordDTO(
-            problem_id=dto.problem_id,
+        return self._persist_bundle(
+            problem=problem,
+            bundle_bytes=bundle_bytes,
             sha256=sha256,
-            storage_path=storage_path,
-            archive_size_bytes=len(bundle_bytes),
+            manifest=manifest,
             file_count=file_count,
-            manifest_json=manifest,
-            checker_language=verify_language,
-            verification_status=verification_status,
             uploaded_by_user_id=dto.uploaded_by_user_id,
         )
-
-        with transaction.atomic():
-            created = self._bundle_repo.create_bundle(record)
-            is_active = verification_status == BundleVerificationStatus.READY.value
-            if is_active:
-                self._problem_repo.set_active_bundle(dto.problem_id, created.id)
-
-        if communicator_language is not None:
-            self._enqueue_verify_program(
-                created,
-                build_verify_communicator_job_message(
-                    job_id=str(uuid.uuid4()),
-                    bundle_id=created.id,
-                    problem=problem,
-                    bundle_sha256=created.sha256,
-                    communicator_language=communicator_language,
-                    enqueued_at_ms=utc_now_ms(),
-                ),
-                kind_label="VERIFY_COMMUNICATOR",
-            )
-        elif checker_language is not None:
-            self._enqueue_verify_program(
-                created,
-                build_verify_checker_job_message(
-                    job_id=str(uuid.uuid4()),
-                    bundle_id=created.id,
-                    problem=problem,
-                    bundle_sha256=created.sha256,
-                    checker_language=checker_language,
-                    enqueued_at_ms=utc_now_ms(),
-                ),
-                kind_label="VERIFY_CHECKER",
-            )
-
-        return replace(created, is_active=is_active)
 
     def copy_from_problem(
         self,
@@ -238,6 +207,243 @@ class BundleService:
             copied_bundle=copied_bundle,
         )
 
+    def upload_bundle_file(self, dto: UploadBundleFileInputDTO) -> BundleDTO:
+        if dto.bundle_id is not None:
+            problem, bundle, zip_bytes = self._require_bundle_zip(dto.problem_id, dto.bundle_id)
+            files = read_zip_archive_files(zip_bytes)
+            base_manifest: dict[str, object] = bundle.manifest_json
+        else:
+            problem, files, base_manifest = self._load_latest_problem_files(dto.problem_id)
+
+        normalized_path = normalize_uploaded_bundle_file_path(dto.path)
+        validate_file_collection_update(
+            files,
+            normalized_path,
+            dto.file_bytes,
+            max_files=int(getattr(settings, "REEJUDGE_MAX_ZIP_FILES", DEFAULT_MAX_ZIP_FILES)),
+            max_extracted_bytes=int(
+                getattr(
+                    settings,
+                    "REEJUDGE_MAX_ZIP_EXTRACTED_BYTES",
+                    DEFAULT_MAX_ZIP_EXTRACTED_BYTES,
+                )
+            ),
+        )
+        files[normalized_path] = dto.file_bytes
+        return self._rebuild_bundle_from_files(
+            problem=problem,
+            base_manifest=base_manifest,
+            files=files,
+            uploaded_by_user_id=dto.uploaded_by_user_id,
+        )
+
+    def _load_latest_problem_files(
+        self,
+        problem_id: int,
+    ) -> tuple[ProblemConfigDTO, dict[str, bytes], dict[str, object]]:
+        problem = self._require_problem(problem_id)
+        existing_bundles = self._bundle_repo.list_for_problem(problem_id)
+        latest = existing_bundles[0] if existing_bundles else None
+        if latest is None or not self._storage.exists(latest.storage_path):
+            return problem, {}, {}
+        with self._storage.open_bundle(latest.storage_path) as stream:
+            zip_bytes = stream.read()
+        return problem, read_zip_archive_files(zip_bytes), latest.manifest_json
+
+    def delete_bundle_file(self, dto: DeleteBundleFileInputDTO) -> BundleDTO:
+        problem, bundle, zip_bytes = self._require_bundle_zip(dto.problem_id, dto.bundle_id)
+        normalized_path = normalize_uploaded_bundle_file_path(dto.path)
+        files = read_zip_archive_files(zip_bytes)
+        if normalized_path not in files:
+            raise ResourceNotFoundError(
+                "Bundle file not found.",
+                details={
+                    "problem_id": dto.problem_id,
+                    "bundle_id": dto.bundle_id,
+                    "path": dto.path,
+                },
+            )
+        del files[normalized_path]
+        return self._rebuild_bundle_from_files(
+            problem=problem,
+            base_manifest=bundle.manifest_json,
+            files=files,
+            uploaded_by_user_id=dto.uploaded_by_user_id,
+        )
+
+    def _rebuild_bundle_from_files(
+        self,
+        *,
+        problem: ProblemConfigDTO,
+        base_manifest: dict[str, object],
+        files: dict[str, bytes],
+        uploaded_by_user_id: int,
+    ) -> BundleDTO:
+        entries = sorted(files.keys())
+        subtask_points = resolve_applicable_subtask_points(base_manifest, entries)
+        draft_error: str | None = None
+        try:
+            manifest = build_judgels_manifest(
+                entries,
+                subtask_points=subtask_points,
+                grading_type=problem.grading_type,
+                allow_incomplete_testcases=True,
+            )
+        except InvalidZipArchiveError as exc:
+            draft_error = exc.message
+            manifest = build_judgels_manifest(
+                entries,
+                subtask_points=None,
+                grading_type=problem.grading_type,
+                allow_incomplete_testcases=True,
+                allow_empty_official=True,
+                require_grading_files=False,
+            )
+        bundle_bytes, sha256 = repack_files_with_manifest(files, manifest)
+        return self._persist_bundle(
+            problem=problem,
+            bundle_bytes=bundle_bytes,
+            sha256=sha256,
+            manifest=manifest,
+            file_count=len(files) + 1,
+            uploaded_by_user_id=uploaded_by_user_id,
+            draft_error=draft_error,
+        )
+
+    def _persist_bundle(
+        self,
+        *,
+        problem: ProblemConfigDTO,
+        bundle_bytes: bytes,
+        sha256: str,
+        manifest: dict[str, object],
+        file_count: int,
+        uploaded_by_user_id: int,
+        draft_error: str | None = None,
+    ) -> BundleDTO:
+        existing = self._bundle_repo.get_by_problem_and_sha256(problem.id, sha256)
+        if existing is not None:
+            return self._handle_existing_bundle(problem, existing, bundle_bytes)
+
+        checker_language = extract_checker_language(manifest)
+        communicator_language = extract_communicator_language(manifest)
+        verify_language = communicator_language or checker_language
+        if draft_error is not None:
+            verification_status = BundleVerificationStatus.FAILED.value
+        else:
+            verification_status = (
+                BundleVerificationStatus.VERIFYING.value
+                if verify_language is not None
+                else BundleVerificationStatus.READY.value
+            )
+        storage_path = self._storage.save_bundle(problem.id, sha256, bundle_bytes)
+        record = CreateBundleRecordDTO(
+            problem_id=problem.id,
+            sha256=sha256,
+            storage_path=storage_path,
+            archive_size_bytes=len(bundle_bytes),
+            file_count=file_count,
+            manifest_json=manifest,
+            checker_language=verify_language,
+            verification_status=verification_status,
+            verification_log=draft_error,
+            uploaded_by_user_id=uploaded_by_user_id,
+        )
+
+        with transaction.atomic():
+            created = self._bundle_repo.create_bundle(record)
+            is_active = verification_status == BundleVerificationStatus.READY.value
+            if is_active:
+                self._problem_repo.set_active_bundle(problem.id, created.id)
+
+        if draft_error is not None:
+            return replace(created, is_active=is_active)
+        if communicator_language is not None:
+            self._enqueue_verify_program(
+                created,
+                build_verify_communicator_job_message(
+                    job_id=str(uuid.uuid4()),
+                    bundle_id=created.id,
+                    problem=problem,
+                    bundle_sha256=created.sha256,
+                    communicator_language=communicator_language,
+                    enqueued_at_ms=utc_now_ms(),
+                ),
+                kind_label="VERIFY_COMMUNICATOR",
+            )
+        elif checker_language is not None:
+            self._enqueue_verify_program(
+                created,
+                build_verify_checker_job_message(
+                    job_id=str(uuid.uuid4()),
+                    bundle_id=created.id,
+                    problem=problem,
+                    bundle_sha256=created.sha256,
+                    checker_language=checker_language,
+                    enqueued_at_ms=utc_now_ms(),
+                ),
+                kind_label="VERIFY_CHECKER",
+            )
+
+        return replace(created, is_active=is_active)
+
+    def list_bundle_files(self, problem_id: int, bundle_id: int) -> BundleFileListDTO:
+        problem, bundle, zip_bytes = self._require_bundle_zip(problem_id, bundle_id)
+        files = [
+            BundleFileEntryDTO(
+                path=path,
+                size_bytes=size_bytes,
+                category=classify_bundle_file(path),
+            )
+            for path, size_bytes in list_zip_file_entries(zip_bytes)
+        ]
+        return BundleFileListDTO(
+            bundle_id=bundle.id,
+            problem_id=problem.id,
+            sha256=bundle.sha256,
+            verification_status=bundle.verification_status,
+            is_active=problem.active_bundle_id == bundle.id,
+            files=files,
+        )
+
+    def get_bundle_file_content(
+        self,
+        problem_id: int,
+        bundle_id: int,
+        path: str,
+    ) -> BundleFileContentDTO:
+        _, _, zip_bytes = self._require_bundle_zip(problem_id, bundle_id)
+        raw, full_size, is_truncated = read_zip_file(
+            zip_bytes,
+            path,
+            max_bytes=MAX_BUNDLE_FILE_PREVIEW_BYTES,
+        )
+        encoding, content = encode_file_preview(raw, is_truncated=is_truncated)
+        return BundleFileContentDTO(
+            path=normalize_bundle_entry_path(path),
+            size_bytes=full_size,
+            preview_size_bytes=len(raw),
+            is_truncated=is_truncated,
+            encoding=encoding,
+            content=content,
+        )
+
+    def download_bundle_file(
+        self,
+        problem_id: int,
+        bundle_id: int,
+        path: str,
+    ) -> BundleFileDownloadDTO:
+        _, _, zip_bytes = self._require_bundle_zip(problem_id, bundle_id)
+        raw, _, _ = read_zip_file(zip_bytes, path)
+        normalized_path = normalize_bundle_entry_path(path)
+        filename = PurePosixPath(normalized_path).name or f"bundle-{bundle_id}-file"
+        return BundleFileDownloadDTO(
+            path=normalized_path,
+            filename=filename,
+            content=raw,
+        )
+
     def get_bundle_stream(self, problem_id: int, sha256: str) -> BundleDownloadDTO:
         if not _SHA256_RE.match(sha256):
             raise InvalidPayloadError(
@@ -273,6 +479,27 @@ class BundleService:
                 details={"problem_id": problem_id},
             )
         return problem
+
+    def _require_bundle_zip(
+        self,
+        problem_id: int,
+        bundle_id: int,
+    ) -> tuple[ProblemConfigDTO, BundleDTO, bytes]:
+        problem = self._require_problem(problem_id)
+        bundle = self._bundle_repo.get_by_id(bundle_id)
+        if bundle is None or bundle.problem_id != problem_id:
+            raise ResourceNotFoundError(
+                "Testcase bundle not found.",
+                details={"problem_id": problem_id, "bundle_id": bundle_id},
+            )
+        if not self._storage.exists(bundle.storage_path):
+            raise ResourceNotFoundError(
+                "Testcase bundle archive not found.",
+                details={"problem_id": problem_id, "bundle_id": bundle_id},
+            )
+        with self._storage.open_bundle(bundle.storage_path) as stream:
+            zip_bytes = stream.read()
+        return problem, bundle, zip_bytes
 
     def _handle_existing_bundle(
         self,

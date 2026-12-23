@@ -117,3 +117,36 @@ COPY_FROM_RESPONSE_EXAMPLE = OpenApiExample(
     response_only=True,
     status_codes=["200"],
 )
+
+BUNDLE_FILES_RESPONSE_EXAMPLE = OpenApiExample(
+    name="BundleFilesResponse",
+    value={
+        "bundle_id": 12,
+        "problem_id": 107,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "verification_status": "READY",
+        "is_active": True,
+        "files": [
+            {"path": "p_1.in", "size_bytes": 6, "category": "test_case_input"},
+            {"path": "p_1.out", "size_bytes": 5, "category": "test_case_output"},
+            {"path": "helpers/scorer.cpp", "size_bytes": 64, "category": "custom_scorer"},
+            {"path": "manifest.json", "size_bytes": 512, "category": "manifest"},
+        ],
+    },
+    response_only=True,
+    status_codes=["200"],
+)
+
+BUNDLE_FILE_CONTENT_RESPONSE_EXAMPLE = OpenApiExample(
+    name="BundleFileContentResponse",
+    value={
+        "path": "helpers/scorer.cpp",
+        "size_bytes": 64,
+        "preview_size_bytes": 64,
+        "is_truncated": False,
+        "encoding": "utf-8",
+        "content": "int main() { return 0; }\n",
+    },
+    response_only=True,
+    status_codes=["200"],
+)

@@ -40,6 +40,7 @@ class TestcaseBundleRepository:
             manifest_json=dto.manifest_json,
             checker_language=dto.checker_language,
             verification_status=dto.verification_status,
+            verification_log=dto.verification_log,
             uploaded_by_user_id=dto.uploaded_by_user_id,
         )
         return _to_dto(instance)

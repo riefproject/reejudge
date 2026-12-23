@@ -128,6 +128,9 @@ def build_judgels_manifest(
     subtask_points: dict[int, float] | None = None,
     *,
     grading_type: str = ProblemGradingType.BATCH.value,
+    allow_incomplete_testcases: bool = False,
+    allow_empty_official: bool = False,
+    require_grading_files: bool = True,
 ) -> dict[str, Any]:
     grouped: dict[int, dict[int, dict[str, str]]] = {}
     for path in entries:
@@ -150,13 +153,32 @@ def build_judgels_manifest(
     allow_missing_output = (
         grading_type == ProblemGradingType.OUTPUT_ONLY.value and scorer is not None
     ) or grading_type == ProblemGradingType.INTERACTIVE.value
-    _validate_testcase_pairs(grouped, allow_missing_output=allow_missing_output)
+    if allow_incomplete_testcases:
+        grouped = {
+            gid: {
+                idx: pair
+                for idx, pair in cases.items()
+                if "in" in pair and ("out" in pair or allow_missing_output)
+            }
+            for gid, cases in grouped.items()
+        }
+        grouped = {gid: cases for gid, cases in grouped.items() if cases}
+    else:
+        _validate_testcase_pairs(grouped, allow_missing_output=allow_missing_output)
 
-    if grading_type == ProblemGradingType.FUNCTIONAL.value and not graders:
+    if (
+        require_grading_files
+        and grading_type == ProblemGradingType.FUNCTIONAL.value
+        and not graders
+    ):
         raise InvalidZipArchiveError(
             "Functional problems require grader/<lang>/ files inside the ZIP archive."
         )
-    if grading_type == ProblemGradingType.INTERACTIVE.value and communicator is None:
+    if (
+        require_grading_files
+        and grading_type == ProblemGradingType.INTERACTIVE.value
+        and communicator is None
+    ):
         raise InvalidZipArchiveError(
             "Interactive problems require communicator.cpp or communicator.py in the ZIP archive."
         )
@@ -164,7 +186,7 @@ def build_judgels_manifest(
     has_batch, subtask_ids = (-1 in grouped), sorted(gid for gid in grouped if gid > 0)
     if has_batch and subtask_ids:
         raise InvalidZipArchiveError("Cannot mix non-subtask (-1) and subtask (1..K) test cases.")
-    if not has_batch and not subtask_ids:
+    if not has_batch and not subtask_ids and not allow_empty_official:
         raise InvalidZipArchiveError("Archive must contain at least one official test case.")
 
     test_groups = [
@@ -207,6 +229,65 @@ def extract_communicator_language(manifest: dict[str, Any]) -> str | None:
     return _extract_program_language(manifest, "communicator")
 
 
+def extract_manifest_subtask_points(manifest: dict[str, Any]) -> dict[int, float] | None:
+    raw_subtasks = manifest.get("subtasks")
+    if not isinstance(raw_subtasks, list) or not raw_subtasks:
+        return None
+    points: dict[int, float] = {}
+    for item in raw_subtasks:
+        if not isinstance(item, dict):
+            return None
+        try:
+            subtask_id = int(item["id"])
+            value = float(item["points"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        points[subtask_id] = value
+    return points or None
+
+
+def resolve_applicable_subtask_points(
+    base_manifest: dict[str, Any],
+    entries: list[str],
+) -> dict[int, float] | None:
+    points = extract_manifest_subtask_points(base_manifest)
+    if points is None:
+        return None
+    detected_subtasks: set[int] = set()
+    for path in entries:
+        try:
+            classified = _classify_testcase(path)
+        except InvalidZipArchiveError:
+            return None
+        if classified is not None and classified[0] > 0:
+            detected_subtasks.add(classified[0])
+    if detected_subtasks and not detected_subtasks.issubset(points.keys()):
+        return None
+    return points
+
+
+def _dump_deterministic_zip(files: dict[str, bytes]) -> bytes:
+    out_buf = io.BytesIO()
+    with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+        for name in sorted(files):
+            zinfo = zipfile.ZipInfo(filename=name, date_time=_DETERMINISTIC_ZIP_TIME)
+            zinfo.compress_type = zipfile.ZIP_DEFLATED
+            zinfo.external_attr = 0o644 << 16
+            dst.writestr(zinfo, files[name])
+    return out_buf.getvalue()
+
+
+def repack_files_with_manifest(
+    files: dict[str, bytes],
+    manifest: dict[str, Any],
+) -> tuple[bytes, str]:
+    packed = {name: data for name, data in files.items() if name != MANIFEST_FILENAME}
+    manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
+    packed[MANIFEST_FILENAME] = manifest_json.encode("utf-8")
+    bundle_bytes = _dump_deterministic_zip(packed)
+    return bundle_bytes, hashlib.sha256(bundle_bytes).hexdigest()
+
+
 def repack_bundle_with_manifest(
     original_zip_bytes: bytes,
     manifest: dict[str, Any],
@@ -217,17 +298,4 @@ def repack_bundle_with_manifest(
             name = info.filename.lstrip("/")
             if not info.is_dir() and name != MANIFEST_FILENAME:
                 files[name] = src.read(info)
-
-    manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
-    files[MANIFEST_FILENAME] = manifest_json.encode("utf-8")
-
-    out_buf = io.BytesIO()
-    with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as dst:
-        for name in sorted(files):
-            zinfo = zipfile.ZipInfo(filename=name, date_time=_DETERMINISTIC_ZIP_TIME)
-            zinfo.compress_type = zipfile.ZIP_DEFLATED
-            zinfo.external_attr = 0o644 << 16
-            dst.writestr(zinfo, files[name])
-
-    bundle_bytes = out_buf.getvalue()
-    return bundle_bytes, hashlib.sha256(bundle_bytes).hexdigest()
+    return repack_files_with_manifest(files, manifest)
