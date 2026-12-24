@@ -6,6 +6,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions import IsCourseStaff
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.submissions.controllers.requests import AdminSubmissionsQuerySerializer
@@ -34,21 +35,48 @@ class AdminCourseSubmissionsController(ReejudgeAPIView):
         summary="Monitor all course submissions with filters",
         description=(
             "Returns paginated course submissions for staff with optional problem, "
-            "user, status, verdict, and source code filters."
+            "user, status, verdict, title, course, chapter, slug, username, source code "
+            "filters, and single-column sorting via sortBy/dir."
         ),
         parameters=[AdminSubmissionsQuerySerializer],
         responses={
             200: SubmissionHistoryListResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
         },
+    )
+    @paginate(
+        sort_fields={
+            "submission_id": "submission_id",
+            "id": "submission_id",
+            "problem_id": "problem_id",
+            "problem_title": "problem_title",
+            "title": "problem_title",
+            "problem_slug": "problem_slug",
+            "slug": "problem_slug",
+            "chapter": "chapter",
+            "course_id": "course_id",
+            "user_id": "user_id",
+            "username": "username",
+            "language": "language",
+            "status": "status",
+            "verdict": "verdict",
+            "raw_score": "raw_score",
+            "max_time_ms": "max_time_ms",
+            "max_memory_kb": "max_memory_kb",
+            "submitted_at": "submitted_at",
+            "graded_at": "graded_at",
+        },
+        default_sort_by="submitted_at",
+        default_dir="desc",
+        tie_breaker="submission_id",
     )
     def get(self, request: Request, course_id: str) -> Response:
         query = AdminSubmissionsQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         data = query.validated_data
-        page = data["page"]
-        page_size = data["page_size"]
+        page_req = get_pagination(request)
 
         result_page = self._service.search_course_submissions_for_admin(
             course_id,
@@ -63,14 +91,18 @@ class AdminCourseSubmissionsController(ReejudgeAPIView):
                 slug=(data.get("slug") or "").strip() or None,
                 username=(data.get("username") or "").strip() or None,
                 include_source=data.get("include_source", False),
-                limit=page_size,
-                offset=(page - 1) * page_size,
+                limit=page_req.limit,
+                offset=page_req.offset,
+                page_request=page_req,
             ),
         )
         payload = {
-            "page": page,
-            "page_size": page_size,
+            "page": page_req.page,
+            "size": page_req.size,
+            "page_size": page_req.size,
             "total_count": result_page.total_count,
+            "sort_by": page_req.sort_by,
+            "dir": page_req.sort_dir,
             "results": result_page.results,
         }
         return Response(

@@ -48,7 +48,7 @@ class PaginationQuerySerializer(serializers.Serializer):
     page_size = serializers.IntegerField(required=False, default=20, min_value=1, max_value=100)
 
 
-class AdminSubmissionsQuerySerializer(PaginationQuerySerializer):
+class AdminSubmissionsQuerySerializer(serializers.Serializer):
     problem_id = serializers.IntegerField(required=False, min_value=1)
     user_id = serializers.IntegerField(required=False, min_value=1)
     status = serializers.ChoiceField(

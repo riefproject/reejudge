@@ -40,8 +40,11 @@ class ProblemDirectoryItemResponseSerializer(serializers.Serializer):
 
 class ProblemDirectoryListResponseSerializer(serializers.Serializer):
     page = serializers.IntegerField()
+    size = serializers.IntegerField()
     page_size = serializers.IntegerField()
     total_count = serializers.IntegerField()
+    sort_by = serializers.CharField()
+    dir = serializers.CharField()
     results = ProblemDirectoryItemResponseSerializer(many=True)
 
 

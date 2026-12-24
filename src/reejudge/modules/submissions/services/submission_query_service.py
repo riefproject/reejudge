@@ -88,6 +88,7 @@ class SubmissionQueryService:
         is_staff: bool,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionHistoryItemDTO]:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
@@ -115,6 +116,7 @@ class SubmissionQueryService:
             user_id,
             limit=limit,
             offset=offset,
+            order_by=order_by,
         )
         return [_to_history_item(item, should_mask=mask) for item in records]
 
@@ -127,6 +129,7 @@ class SubmissionQueryService:
         problem_id: int | None = None,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionHistoryItemDTO]:
         records = self._submission_repo.list_for_course_user(
             course_id,
@@ -134,6 +137,7 @@ class SubmissionQueryService:
             problem_id=problem_id,
             limit=limit,
             offset=offset,
+            order_by=order_by,
         )
         now = utc_now()
         problem_mask_cache: dict[int, bool] = {}

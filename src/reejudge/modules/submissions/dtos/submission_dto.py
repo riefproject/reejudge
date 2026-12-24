@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from reejudge.core.pagination import PageRequestDTO
+
 
 @dataclass(frozen=True, slots=True)
 class SubmitCodeInputDTO:
@@ -176,6 +178,7 @@ class AdminSubmissionFilterDTO:
     include_source: bool = False
     limit: int = 50
     offset: int = 0
+    page_request: PageRequestDTO | None = None
 
 
 @dataclass(frozen=True, slots=True)

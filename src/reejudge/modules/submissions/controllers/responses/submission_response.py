@@ -91,8 +91,11 @@ class SubmissionHistoryItemResponseSerializer(serializers.Serializer):
 
 class SubmissionHistoryListResponseSerializer(serializers.Serializer):
     page = serializers.IntegerField()
+    size = serializers.IntegerField(required=False)
     page_size = serializers.IntegerField()
     total_count = serializers.IntegerField(required=False, allow_null=True)
+    sort_by = serializers.CharField(required=False)
+    dir = serializers.CharField(required=False)
     results = SubmissionHistoryItemResponseSerializer(many=True)
 
 

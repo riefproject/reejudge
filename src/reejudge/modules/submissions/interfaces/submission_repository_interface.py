@@ -61,6 +61,7 @@ class SubmissionRepositoryPort(Protocol):
         *,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionRecordDTO]: ...
 
     def list_for_course_user(
@@ -71,6 +72,7 @@ class SubmissionRepositoryPort(Protocol):
         problem_id: int | None = None,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionRecordDTO]: ...
 
     def list_for_course_admin(

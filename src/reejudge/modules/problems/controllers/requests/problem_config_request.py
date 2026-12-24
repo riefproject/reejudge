@@ -72,8 +72,6 @@ class AdminCourseProblemsQuerySerializer(serializers.Serializer):
     course = serializers.CharField(required=False, allow_blank=True)
     chapter = serializers.CharField(required=False, allow_blank=True)
     slug = serializers.CharField(required=False, allow_blank=True)
-    page = serializers.IntegerField(required=False, default=1, min_value=1)
-    page_size = serializers.IntegerField(required=False, default=20, min_value=1, max_value=100)
 
 
 class UpdateProblemConfigRequestSerializer(serializers.Serializer):

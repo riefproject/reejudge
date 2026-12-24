@@ -5,6 +5,7 @@ from datetime import datetime
 from django.contrib.auth import get_user_model
 
 from reejudge.core.enums import GradingStatus
+from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 from reejudge.modules.submissions.dtos.submission_dto import (
     AdminSubmissionFilterDTO,
@@ -197,12 +198,15 @@ class SubmissionReadModelRepository:
             slug=filters.slug,
             username=filters.username,
         )
-        total_count = int(base_qs.count())
-        rows = list(
-            base_qs.order_by("-submitted_at", "-submission_id")[
-                filters.offset : filters.offset + filters.limit
-            ]
-        )
+        if filters.page_request is not None:
+            total_count, rows = paginate_queryset(base_qs, filters.page_request)
+        else:
+            total_count = int(base_qs.count())
+            rows = list(
+                base_qs.order_by("-submitted_at", "-submission_id")[
+                    filters.offset : filters.offset + filters.limit
+                ]
+            )
         source_map: dict[int, str] = {}
         if filters.include_source and rows:
             sub_ids = [row.submission_id for row in rows]

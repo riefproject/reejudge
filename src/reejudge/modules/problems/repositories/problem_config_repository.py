@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
     ProblemDirectoryFilterDTO,
@@ -141,10 +142,15 @@ class ProblemConfigRepository:
             chapter=filters.chapter,
             slug=filters.slug,
         )
-        total_count = int(base_qs.count())
-        rows = base_qs.order_by("chapter", "title", "id")[
-            filters.offset : filters.offset + filters.limit
-        ]
+        if filters.page_request is not None:
+            total_count, rows = paginate_queryset(base_qs, filters.page_request)
+        else:
+            total_count = int(base_qs.count())
+            rows = list(
+                base_qs.order_by("chapter", "title", "id")[
+                    filters.offset : filters.offset + filters.limit
+                ]
+            )
         items = tuple(
             ProblemDirectoryItemDTO(
                 problem_id=row.id,

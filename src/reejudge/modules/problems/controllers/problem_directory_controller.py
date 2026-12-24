@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.edx_bridge.problem_directory_store import OpenEdxProblemDirectoryStore
@@ -52,7 +53,8 @@ class AdminCourseProblemsController(ReejudgeAPIView):
         description=(
             "Returns paginated course problems with denormalized title, chapter, slug, and "
             "bundle summary. Supports combined filters on problem_id, title, course, chapter, "
-            "and slug, and auto-syncs from Open edX Studio when the course directory is empty."
+            "and slug, single-column sorting via sortBy/dir, and auto-syncs from Open edX Studio "
+            "when the course directory is empty."
         ),
         parameters=[AdminCourseProblemsQuerySerializer],
         responses={
@@ -62,12 +64,28 @@ class AdminCourseProblemsController(ReejudgeAPIView):
             403: ErrorEnvelopeResponseSerializer,
         },
     )
+    @paginate(
+        sort_fields={
+            "problem_id": "id",
+            "id": "id",
+            "title": "title",
+            "course_id": "course_id",
+            "chapter": "chapter",
+            "slug": "slug",
+            "mode": "mode",
+            "grading_type": "grading_type",
+            "scoring_style": "scoring_style",
+            "updated_at": "updated_at",
+        },
+        default_sort_by="chapter",
+        default_dir="asc",
+        tie_breaker="id",
+    )
     def get(self, request: Request, course_id: str) -> Response:
         query = AdminCourseProblemsQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         data = query.validated_data
-        page = data["page"]
-        page_size = data["page_size"]
+        page_req = get_pagination(request)
 
         directory_page = self._service.list_course_problems(
             course_id,
@@ -77,14 +95,18 @@ class AdminCourseProblemsController(ReejudgeAPIView):
                 course=(data.get("course") or "").strip() or None,
                 chapter=(data.get("chapter") or "").strip() or None,
                 slug=(data.get("slug") or "").strip() or None,
-                limit=page_size,
-                offset=(page - 1) * page_size,
+                limit=page_req.limit,
+                offset=page_req.offset,
+                page_request=page_req,
             ),
         )
         payload = {
-            "page": page,
-            "page_size": page_size,
+            "page": page_req.page,
+            "size": page_req.size,
+            "page_size": page_req.size,
             "total_count": directory_page.total_count,
+            "sort_by": page_req.sort_by,
+            "dir": page_req.sort_dir,
             "results": directory_page.results,
         }
         return Response(

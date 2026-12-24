@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from reejudge.core.pagination import PageRequestDTO
+
 
 @dataclass(frozen=True, slots=True)
 class CourseProblemBlockDTO:
@@ -22,6 +24,7 @@ class ProblemDirectoryFilterDTO:
     slug: str | None = None
     limit: int = 20
     offset: int = 0
+    page_request: PageRequestDTO | None = None
 
     def has_filters(self) -> bool:
         return any(

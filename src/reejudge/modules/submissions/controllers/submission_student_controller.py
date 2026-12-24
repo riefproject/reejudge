@@ -21,13 +21,13 @@ from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
     OpenEdxOrDjangoAccessAdapter,
 )
+from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaff
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.edx_bridge.statement_store import OpenEdxStatementStore
 from reejudge.modules.submissions.controllers.requests import (
     CustomRunRequestSerializer,
     OutputOnlySubmitRequestSerializer,
-    PaginationQuerySerializer,
     SubmitCodeRequestSerializer,
 )
 from reejudge.modules.submissions.controllers.responses import (
@@ -172,21 +172,34 @@ class ProblemSubmissionsController(ReejudgeAPIView):
         summary="List current user's submission history for a problem",
         description=(
             "Returns paginated official submissions for the authenticated user on a problem, "
-            "applying show_correctness masking rules."
+            "applying show_correctness masking rules and single-column sorting via sortBy/dir."
         ),
-        parameters=[PaginationQuerySerializer],
         responses={
             200: SubmissionHistoryListResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
         },
     )
+    @paginate(
+        sort_fields={
+            "submission_id": "id",
+            "language": "language",
+            "status": "latest_grading_run__status",
+            "verdict": "latest_grading_run__verdict",
+            "raw_score": "latest_grading_run__raw_score",
+            "max_time_ms": "latest_grading_run__max_time_ms",
+            "max_memory_kb": "latest_grading_run__max_memory_kb",
+            "submitted_at": "submitted_at",
+            "graded_at": "latest_grading_run__graded_at",
+        },
+        default_sort_by="submitted_at",
+        default_dir="desc",
+        tie_breaker="id",
+    )
     def get(self, request: Request, problem_id: int) -> Response:
-        query = PaginationQuerySerializer(data=request.query_params)
-        query.is_valid(raise_exception=True)
-        page = query.validated_data["page"]
-        page_size = query.validated_data["page_size"]
+        page_req = get_pagination(request)
 
         course_id = self._submit_service.resolve_course_id(problem_id)
         is_staff = _is_actor_staff(request, course_id, self.access_port)
@@ -194,10 +207,18 @@ class ProblemSubmissionsController(ReejudgeAPIView):
             problem_id,
             user_id=int(request.user.id or 0),
             is_staff=is_staff,
-            limit=page_size,
-            offset=(page - 1) * page_size,
+            limit=page_req.limit,
+            offset=page_req.offset,
+            order_by=page_req.orm_order_by(),
         )
-        payload = {"page": page, "page_size": page_size, "results": items}
+        payload = {
+            "page": page_req.page,
+            "size": page_req.size,
+            "page_size": page_req.size,
+            "sort_by": page_req.sort_by,
+            "dir": page_req.sort_dir,
+            "results": items,
+        }
         return Response(
             SubmissionHistoryListResponseSerializer(payload).data,
             status=status.HTTP_200_OK,
@@ -416,19 +437,36 @@ class CourseMySubmissionsController(ReejudgeAPIView):
     @extend_schema(
         tags=["Submissions"],
         summary="List the authenticated user's submissions across all problems in a course",
-        description="Returns paginated submission history for the current user across a course.",
-        parameters=[PaginationQuerySerializer],
+        description=(
+            "Returns paginated submission history for the current user across a course with "
+            "single-column sorting via sortBy/dir."
+        ),
         responses={
             200: SubmissionHistoryListResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
         },
     )
+    @paginate(
+        sort_fields={
+            "submission_id": "id",
+            "problem_id": "problem_id",
+            "language": "language",
+            "status": "latest_grading_run__status",
+            "verdict": "latest_grading_run__verdict",
+            "raw_score": "latest_grading_run__raw_score",
+            "max_time_ms": "latest_grading_run__max_time_ms",
+            "max_memory_kb": "latest_grading_run__max_memory_kb",
+            "submitted_at": "submitted_at",
+            "graded_at": "latest_grading_run__graded_at",
+        },
+        default_sort_by="submitted_at",
+        default_dir="desc",
+        tie_breaker="id",
+    )
     def get(self, request: Request, course_id: str) -> Response:
-        query = PaginationQuerySerializer(data=request.query_params)
-        query.is_valid(raise_exception=True)
-        page = query.validated_data["page"]
-        page_size = query.validated_data["page_size"]
+        page_req = get_pagination(request)
 
         is_staff = _is_actor_staff(request, course_id, self.access_port)
         raw_problem_id = request.query_params.get("problem_id")
@@ -438,10 +476,18 @@ class CourseMySubmissionsController(ReejudgeAPIView):
             user_id=int(request.user.id or 0),
             is_staff=is_staff,
             problem_id=problem_id,
-            limit=page_size,
-            offset=(page - 1) * page_size,
+            limit=page_req.limit,
+            offset=page_req.offset,
+            order_by=page_req.orm_order_by(),
         )
-        payload = {"page": page, "page_size": page_size, "results": items}
+        payload = {
+            "page": page_req.page,
+            "size": page_req.size,
+            "page_size": page_req.size,
+            "sort_by": page_req.sort_by,
+            "dir": page_req.sort_dir,
+            "results": items,
+        }
         return Response(
             SubmissionHistoryListResponseSerializer(payload).data,
             status=status.HTTP_200_OK,

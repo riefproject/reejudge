@@ -215,11 +215,13 @@ class SubmissionRepository:
         *,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionRecordDTO]:
+        ordering = order_by or ("-submitted_at", "-id")
         qs = (
             Submission.objects.for_problem_and_user(problem_id, user_id)
             .with_latest_run()
-            .order_by("-submitted_at", "-id")[offset : offset + limit]
+            .order_by(*ordering)[offset : offset + limit]
         )
         return [_to_record_dto(item) for item in qs]
 
@@ -231,11 +233,13 @@ class SubmissionRepository:
         problem_id: int | None = None,
         limit: int = 50,
         offset: int = 0,
+        order_by: tuple[str, ...] | None = None,
     ) -> list[SubmissionRecordDTO]:
+        ordering = order_by or ("-submitted_at", "-id")
         qs = Submission.objects.for_course(course_id).filter(user_id=user_id).with_latest_run()
         if problem_id is not None:
             qs = qs.filter(problem_id=problem_id)
-        qs = qs.order_by("-submitted_at", "-id")[offset : offset + limit]
+        qs = qs.order_by(*ordering)[offset : offset + limit]
         return [_to_record_dto(item) for item in qs]
 
     def list_for_course_admin(
