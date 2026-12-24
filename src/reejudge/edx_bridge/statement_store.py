@@ -154,7 +154,7 @@ class OpenEdxStatementStore:
             return None
         current = problem_location
         last_parent: object | None = None
-        for _ in range(4):
+        for _ in range(3):
             parent_loc = get_parent(current)
             if parent_loc is None:
                 break
@@ -162,7 +162,7 @@ class OpenEdxStatementStore:
             block_type = str(
                 getattr(parent_loc, "block_type", "") or getattr(parent_loc, "category", "")
             )
-            if block_type == "sequential" or "+type@sequential+" in str(parent_loc):
+            if block_type == "vertical" or "+type@vertical+" in str(parent_loc):
                 return parent_loc
             current = parent_loc
         return last_parent

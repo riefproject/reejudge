@@ -12,7 +12,10 @@ class FakeModulestore:
             location="block-v1:Org+CS101+2026+type@sequential+block@seq1",
             display_name="Praktikum 1",
             category="sequential",
-            children=["block-v1:Org+CS101+2026+type@vertical+block@u1"],
+            children=[
+                "block-v1:Org+CS101+2026+type@vertical+block@u1",
+                "block-v1:Org+CS101+2026+type@vertical+block@u2",
+            ],
         )
         self.parent = SimpleNamespace(
             location="block-v1:Org+CS101+2026+type@vertical+block@u1",
@@ -23,6 +26,12 @@ class FakeModulestore:
                 "block-v1:Org+CS101+2026+type@reejudge+block@oj1",
             ],
         )
+        self.sibling_unit = SimpleNamespace(
+            location="block-v1:Org+CS101+2026+type@vertical+block@u2",
+            display_name="Unit 2: Other Problem",
+            category="vertical",
+            children=["block-v1:Org+CS101+2026+type@html+block@stmt2"],
+        )
         self.html_block = SimpleNamespace(
             location="block-v1:Org+CS101+2026+type@html+block@stmt1",
             display_name="A + B Statement",
@@ -30,11 +39,11 @@ class FakeModulestore:
             data="<p>Read A and B.</p>",
             visible_to_staff_only=False,
         )
-        self.other_seq_html = SimpleNamespace(
-            location="block-v1:Org+CS101+2026+type@html+block@lecture1",
-            display_name="Lecture Notes",
+        self.other_unit_html = SimpleNamespace(
+            location="block-v1:Org+CS101+2026+type@html+block@stmt2",
+            display_name="Other Unit Statement",
             category="html",
-            data="<p>Unrelated lecture.</p>",
+            data="<p>Different unit in same sequential.</p>",
             visible_to_staff_only=False,
         )
         self.oj_block = SimpleNamespace(
@@ -56,12 +65,14 @@ class FakeModulestore:
     ) -> list[object]:
         del course_key
         assert qualifiers == {"category": "html"}
-        return [self.html_block, self.other_seq_html]
+        return [self.html_block, self.other_unit_html]
 
     def get_parent_location(self, location: str) -> str | None:
         if location in (self.html_block.location, self.oj_block.location):
             return self.parent.location
-        if location == self.parent.location:
+        if location == self.other_unit_html.location:
+            return self.sibling_unit.location
+        if location in (self.parent.location, self.sibling_unit.location):
             return self.seq1.location
         return None
 
@@ -69,8 +80,9 @@ class FakeModulestore:
         by_key = {
             self.seq1.location: self.seq1,
             self.parent.location: self.parent,
+            self.sibling_unit.location: self.sibling_unit,
             self.html_block.location: self.html_block,
-            self.other_seq_html.location: self.other_seq_html,
+            self.other_unit_html.location: self.other_unit_html,
             self.oj_block.location: self.oj_block,
         }
         if key in by_key:

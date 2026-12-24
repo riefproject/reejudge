@@ -40,11 +40,11 @@ class AdminCourseHtmlBlocksController(ReejudgeAPIView):
 
     @extend_schema(
         tags=["Admin Problems"],
-        summary="List HTML statement blocks available in a course or problem sequence",
+        summary="List HTML statement blocks available in a course or problem unit",
         description=(
             "Returns HTML/Text XBlocks from the course modulestore along with whether each block "
             "is currently linked to an Online Judge problem. When problem_id is provided, results "
-            "are scoped to HTML blocks inside the same Open edX sequence (subsection)."
+            "are scoped to HTML blocks inside the same Open edX unit (vertical)."
         ),
         parameters=[CourseHtmlBlocksQuerySerializer],
         responses={

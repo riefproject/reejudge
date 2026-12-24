@@ -61,7 +61,7 @@ class CourseHtmlBlocksQuerySerializer(serializers.Serializer):
         min_value=1,
         help_text=(
             "Optional numeric problem_id to restrict HTML block options to the same Open edX "
-            "sequence (subsection) as the problem."
+            "unit (vertical) as the problem."
         ),
     )
 
