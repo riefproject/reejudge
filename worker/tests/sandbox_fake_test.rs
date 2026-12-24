@@ -216,11 +216,27 @@ fn runtime_command_expands_memory_limit_mb_and_sorts_env() {
     assert_eq!(
         go_env,
         vec![
-            ("GOCACHE".to_string(), "/tmp/gocache".to_string()),
+            ("GOCACHE".to_string(), "/opt/reejudge/gocache".to_string()),
             ("GOPATH".to_string(), "/tmp/gopath".to_string()),
             ("HOME".to_string(), "/tmp".to_string()),
         ]
     );
+
+    let mut missing_env = vec![(
+        "GOCACHE".to_string(),
+        "/nonexistent/reejudge/gocache".to_string(),
+    )];
+    assert!(reejudge_worker::engine::compiler::resolve_gocache_mount(&mut missing_env).is_none());
+    assert_eq!(missing_env[0].1, "/tmp/gocache");
+
+    let existing_dir = tempfile::tempdir().expect("tempdir");
+    let existing_path = existing_dir.path().to_string_lossy().to_string();
+    let mut existing_env = vec![("GOCACHE".to_string(), existing_path.clone())];
+    let mount = reejudge_worker::engine::compiler::resolve_gocache_mount(&mut existing_env)
+        .expect("pre-warmed gocache should mount read-only");
+    assert!(mount.read_only);
+    assert_eq!(mount.sandbox_path, existing_path);
+    assert_eq!(existing_env[0].1, existing_path);
 
     let tiny = expand_run_command(&["-Xmx{memory_limit_mb}m".to_string()], "a", "b", 1024);
     assert_eq!(tiny, vec!["-Xmx16m".to_string()]);

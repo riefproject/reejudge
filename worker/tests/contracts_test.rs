@@ -173,7 +173,8 @@ fn languages_toml_parses_all_supported_profiles() {
     assert!(cpp_prof.pch_enabled);
     assert_eq!(cpp_prof.pch_header.as_deref(), Some("bits/stdc++.h"));
     assert_eq!(cpp_prof.max_processes, 1);
-    assert!(cpp_prof.pch_flags.iter().any(|f| f == "-std=c++20"));
+    assert!(cpp_prof.compile_args.iter().any(|f| f == "-std=gnu++23"));
+    assert!(cpp_prof.pch_flags.iter().any(|f| f == "-std=gnu++23"));
     assert!(cpp_prof.pch_flags.iter().any(|f| f == "-fmax-errors=20"));
     assert!(cpp_prof.pch_flags.iter().any(|f| f == "-DONLINE_JUDGE"));
 
@@ -196,7 +197,7 @@ fn languages_toml_parses_all_supported_profiles() {
     let go_prof = langs.profile(LanguageCode::Go124).expect("GO124 profile");
     assert_eq!(
         go_prof.compile_env.get("GOCACHE").map(String::as_str),
-        Some("/tmp/gocache")
+        Some("/opt/reejudge/gocache")
     );
 
     let rust_prof = langs.profile(LanguageCode::Rust).expect("RUST profile");

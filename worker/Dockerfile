@@ -43,7 +43,11 @@ RUN apt-get update \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/reejudge/gocache \
+    && GOCACHE=/opt/reejudge/gocache GOPATH=/tmp/gopath HOME=/tmp go build std \
+    && chmod -R a+rX,a-w /opt/reejudge/gocache \
+    && rm -rf /tmp/gopath
 
 COPY --from=isolate-builder /usr/local/bin/isolate /usr/local/bin/isolate
 COPY --from=isolate-builder /usr/local/etc/isolate /usr/local/etc/isolate

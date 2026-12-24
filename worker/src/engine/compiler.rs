@@ -16,6 +16,7 @@ const COMPILE_WALL_EXTRA_MS: u64 = 5_000;
 const COMPILE_OUT_FILENAME: &str = "compile.out";
 const COMPILE_ERR_FILENAME: &str = "compile.err";
 const DEFAULT_INCLUDE_DIR: &str = "/opt/reejudge/include";
+const FALLBACK_GOCACHE_DIR: &str = "/tmp/gocache";
 
 #[derive(Debug, Clone)]
 pub struct CompileOutcome {
@@ -157,6 +158,11 @@ impl SolutionCompiler {
         ));
         command.extend(extra_sources.iter().cloned());
 
+        let mut env = sorted_env_pairs(&profile.compile_env);
+        if let Some(gocache_mount) = resolve_gocache_mount(&mut env) {
+            mounts.push(gocache_mount);
+        }
+
         let spec = SandboxRunSpec {
             command,
             stdin_file: None,
@@ -171,7 +177,7 @@ impl SolutionCompiler {
             max_processes: profile.compile_processes,
             max_file_size_kb: COMPILE_FSIZE_KB,
             mounts,
-            env: sorted_env_pairs(&profile.compile_env),
+            env,
             enable_extra_time: false,
         };
         (spec, pch_used)
@@ -223,6 +229,23 @@ pub fn sorted_env_pairs(env_map: &HashMap<String, String>) -> Vec<(String, Strin
         .collect();
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
     pairs
+}
+
+pub fn resolve_gocache_mount(env_pairs: &mut [(String, String)]) -> Option<SandboxMount> {
+    let entry = env_pairs.iter_mut().find(|(k, _)| k == "GOCACHE")?;
+    if entry.1.starts_with("/tmp") {
+        return None;
+    }
+    let host_path = PathBuf::from(&entry.1);
+    if host_path.is_dir() {
+        return Some(SandboxMount {
+            host_path,
+            sandbox_path: entry.1.clone(),
+            read_only: true,
+        });
+    }
+    entry.1 = FALLBACK_GOCACHE_DIR.to_string();
+    None
 }
 
 fn resolve_helper_include_mount(profile: &LanguageProfile) -> Option<SandboxMount> {
