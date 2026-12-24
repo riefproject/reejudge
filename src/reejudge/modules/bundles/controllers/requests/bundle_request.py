@@ -24,6 +24,16 @@ class UploadBundleRequestSerializer(serializers.Serializer):
         allow_blank=True,
         help_text='Optional JSON object mapping subtask ID to points, e.g. {"1": 30, "2": 70}.',
     )
+    merge_scope = serializers.ChoiceField(
+        choices=["test_data", "helpers"],
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text=(
+            "Optional merge scope ('test_data' or 'helpers'). When set, merges extracted ZIP "
+            "files into the problem's existing collection instead of replacing the entire bundle."
+        ),
+    )
 
     def _parse_subtask_points(self) -> dict[int, float] | None:
         raw = self.validated_data.get("subtask_points", "")
@@ -64,11 +74,14 @@ class UploadBundleRequestSerializer(serializers.Serializer):
     ) -> UploadBundleInputDTO:
         uploaded: UploadedFile = self.validated_data["file"]
         archive_bytes = uploaded.read()
+        raw_scope = self.validated_data.get("merge_scope")
+        merge_scope = str(raw_scope).strip() if isinstance(raw_scope, str) else ""
         return UploadBundleInputDTO(
             problem_id=problem_id,
             uploaded_by_user_id=uploaded_by_user_id,
             archive_bytes=archive_bytes,
             subtask_points=self._parse_subtask_points(),
+            merge_scope=merge_scope or None,
         )
 
 
@@ -105,10 +118,31 @@ class UploadBundleFileRequestSerializer(serializers.Serializer):
 
 class DeleteBundleFileQuerySerializer(serializers.Serializer):
     path = serializers.CharField(
-        required=True,
-        allow_blank=False,
-        help_text="Path of the file to delete from the problem collection.",
+        required=False,
+        allow_blank=True,
+        help_text="Path of a single file to delete from the problem collection.",
     )
+    scope = serializers.ChoiceField(
+        choices=["test_data", "helpers", "all"],
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text=(
+            "Bulk delete scope ('test_data', 'helpers', or 'all'). Mutually exclusive with path."
+        ),
+    )
+
+    def validate(self, attrs: dict[str, object]) -> dict[str, object]:
+        path = str(attrs.get("path") or "").strip()
+        scope = str(attrs.get("scope") or "").strip()
+        if bool(path) == bool(scope):
+            raise InvalidPayloadError(
+                "Provide either 'path' (single delete) or 'scope' (bulk delete), but not both.",
+                details={"fields": ["path", "scope"]},
+            )
+        attrs["path"] = path or None
+        attrs["scope"] = scope or None
+        return attrs
 
     def to_input_dto(
         self,
@@ -121,7 +155,8 @@ class DeleteBundleFileQuerySerializer(serializers.Serializer):
             problem_id=problem_id,
             bundle_id=bundle_id,
             uploaded_by_user_id=uploaded_by_user_id,
-            path=str(self.validated_data["path"]),
+            path=self.validated_data.get("path"),
+            scope=self.validated_data.get("scope"),
         )
 
 

@@ -8,11 +8,30 @@ from reejudge.core.errors.error_response import (
 )
 
 __all__ = [
+    "AutoPopulatePlanResponseSerializer",
     "ErrorDetailResponseSerializer",
     "ErrorEnvelopeResponseSerializer",
+    "GradingTestCasePlanResponseSerializer",
+    "GradingTestGroupPlanResponseSerializer",
     "ProblemConfigResponseSerializer",
     "ProblemSummaryResponseSerializer",
 ]
+
+
+class GradingTestCasePlanResponseSerializer(serializers.Serializer):
+    input = serializers.CharField()
+    output = serializers.CharField(allow_blank=True)
+    subtask_ids = serializers.ListField(child=serializers.IntegerField())
+
+
+class GradingTestGroupPlanResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    test_cases = GradingTestCasePlanResponseSerializer(many=True)
+
+
+class AutoPopulatePlanResponseSerializer(serializers.Serializer):
+    test_data = GradingTestGroupPlanResponseSerializer(many=True)
+    subtask_points = serializers.ListField(child=serializers.FloatField())
 
 
 class ProblemSummaryResponseSerializer(serializers.Serializer):
@@ -54,5 +73,9 @@ class ProblemConfigResponseSerializer(serializers.Serializer):
     show_correctness = serializers.CharField()
     due_date = serializers.DateTimeField(allow_null=True)
     reject_late_submissions = serializers.BooleanField()
+    test_data = GradingTestGroupPlanResponseSerializer(many=True)
+    subtask_points = serializers.ListField(child=serializers.FloatField())
+    custom_scorer_file = serializers.CharField(allow_blank=True)
+    communicator_file = serializers.CharField(allow_blank=True)
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()

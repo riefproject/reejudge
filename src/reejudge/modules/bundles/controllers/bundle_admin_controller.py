@@ -237,18 +237,27 @@ class AdminBundleFilesController(BaseAdminBundleController):
 
     @extend_schema(
         tags=["Admin Bundles"],
-        summary="Delete one file from a problem test case collection",
+        summary="Delete one file or bulk-delete a scope from a problem test case collection",
         description=(
-            "Removes one file and stores the remaining collection as a new immutable bundle "
-            "version. Existing grading history remains pinned to its original bundle SHA-256."
+            "Removes either a single file (?path=...) or all files in a scope "
+            "(?scope=test_data|helpers|all) and stores the remaining collection as a new "
+            "immutable bundle version. Existing grading history stays pinned to its original SHA."
         ),
         parameters=[
             OpenApiParameter(
                 name="path",
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
-                required=True,
-                description="File path to remove from the problem collection.",
+                required=False,
+                description="Single file path to remove from the problem collection.",
+            ),
+            OpenApiParameter(
+                name="scope",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                enum=["test_data", "helpers", "all"],
+                description="Bulk delete scope ('test_data', 'helpers', or 'all').",
             ),
         ],
         responses={

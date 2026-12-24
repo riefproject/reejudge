@@ -8,6 +8,44 @@ from reejudge.core.types import UNSET, MaybeUnset
 
 
 @dataclass(frozen=True, slots=True)
+class GradingTestCasePlanDTO:
+    input: str
+    output: str
+    subtask_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GradingTestGroupPlanDTO:
+    id: int
+    test_cases: tuple[GradingTestCasePlanDTO, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProblemGradingPlanDTO:
+    test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
+    subtask_points: tuple[float, ...] = ()
+    custom_scorer_file: str = ""
+    communicator_file: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateGradingPlanDTO:
+    test_data: MaybeUnset[tuple[GradingTestGroupPlanDTO, ...]] = UNSET
+    subtask_points: MaybeUnset[tuple[float, ...]] = UNSET
+    custom_scorer_file: MaybeUnset[str] = UNSET
+    communicator_file: MaybeUnset[str] = UNSET
+
+    def has_any(self) -> bool:
+        return any(getattr(self, item.name) is not UNSET for item in fields(self))
+
+
+@dataclass(frozen=True, slots=True)
+class AutoPopulatePlanDTO:
+    test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
+    subtask_points: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ProblemConfigDTO:
     id: int
     usage_key: str
@@ -33,6 +71,10 @@ class ProblemConfigDTO:
     updated_at: datetime
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
+    subtask_points: tuple[float, ...] = ()
+    custom_scorer_file: str = ""
+    communicator_file: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +92,10 @@ class ProblemSummaryDTO:
     due_date: datetime | None
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
+    subtask_points: tuple[float, ...] = ()
+    custom_scorer_file: str = ""
+    communicator_file: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,12 +118,13 @@ class UpdateProblemConfigDTO:
     show_correctness: MaybeUnset[str] = UNSET
     due_date: MaybeUnset[datetime | None] = UNSET
     reject_late_submissions: MaybeUnset[bool] = UNSET
+    grading_plan: UpdateGradingPlanDTO | None = None
 
     def provided_changes(self) -> dict[str, object]:
         return {
             item.name: value
             for item in fields(self)
-            if (value := getattr(self, item.name)) is not UNSET
+            if item.name != "grading_plan" and (value := getattr(self, item.name)) is not UNSET
         }
 
 

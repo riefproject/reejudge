@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.urls import path
 
 from reejudge.modules.problems.controllers import (
+    AdminProblemAutoPopulateController,
     AdminProblemConfigController,
     ProblemByUsageKeyController,
 )
@@ -17,5 +18,10 @@ urlpatterns = [
         "admin/problems/<int:problem_id>/config/",
         AdminProblemConfigController.as_view(),
         name="reejudge-admin-problem-config",
+    ),
+    path(
+        "admin/problems/<int:problem_id>/config/auto-populate/",
+        AdminProblemAutoPopulateController.as_view(),
+        name="reejudge-admin-problem-config-auto-populate",
     ),
 ]

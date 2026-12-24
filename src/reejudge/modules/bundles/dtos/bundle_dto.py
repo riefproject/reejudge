@@ -17,6 +17,7 @@ class UploadBundleInputDTO:
     uploaded_by_user_id: int
     archive_bytes: bytes
     subtask_points: dict[int, float] | None = None
+    merge_scope: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +34,8 @@ class DeleteBundleFileInputDTO:
     problem_id: int
     bundle_id: int
     uploaded_by_user_id: int
-    path: str
+    path: str | None = None
+    scope: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

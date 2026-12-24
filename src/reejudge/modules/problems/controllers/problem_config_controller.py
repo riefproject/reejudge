@@ -7,11 +7,14 @@ from rest_framework.response import Response
 
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
+from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
 from reejudge.modules.problems.controllers.requests import (
+    AutoPopulateRequestSerializer,
     UpdateProblemConfigRequestSerializer,
     UsageKeyQuerySerializer,
 )
 from reejudge.modules.problems.controllers.responses import (
+    AutoPopulatePlanResponseSerializer,
     ErrorEnvelopeResponseSerializer,
     ProblemConfigResponseSerializer,
     ProblemSummaryResponseSerializer,
@@ -72,7 +75,11 @@ class AdminProblemConfigController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._service = service if service is not None else ProblemConfigService()
+        self._service = (
+            service
+            if service is not None
+            else ProblemConfigService(manifest_port=BundleManifestPlanAdapter())
+        )
 
     def get_course_id(self, request: Request) -> str:
         problem_id = self.kwargs.get("problem_id")
@@ -83,7 +90,10 @@ class AdminProblemConfigController(ReejudgeAPIView):
     @extend_schema(
         tags=["Admin Problems"],
         summary="Get full problem grading configuration",
-        description="Returns full problem configuration for course staff.",
+        description=(
+            "Returns full problem configuration including test_data, subtask_points, "
+            "custom_scorer_file, and communicator_file from the active/latest bundle."
+        ),
         responses={
             200: ProblemConfigResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -97,10 +107,25 @@ class AdminProblemConfigController(ReejudgeAPIView):
         response_serializer = ProblemConfigResponseSerializer(config)
         return Response(response_serializer.data, status=status.HTTP_200_OK)
 
+    def _update(self, request: Request, problem_id: int) -> Response:
+        request_serializer = UpdateProblemConfigRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        actor_user_id = int(request.user.id or 0)
+        updated = self._service.update_admin_config(
+            problem_id,
+            request_serializer.to_dto(),
+            actor_user_id=actor_user_id,
+        )
+        response_serializer = ProblemConfigResponseSerializer(updated)
+        return Response(response_serializer.data, status=status.HTTP_200_OK)
+
     @extend_schema(
         tags=["Admin Problems"],
         summary="Update problem grading configuration",
-        description="Validates and updates problem grading limits, scoring, checker, and policy.",
+        description=(
+            "Validates and updates problem grading limits, scoring, checker, policy, and "
+            "optional test_data/subtask_points/helper program plan."
+        ),
         request=UpdateProblemConfigRequestSerializer,
         responses={
             200: ProblemConfigResponseSerializer,
@@ -117,8 +142,75 @@ class AdminProblemConfigController(ReejudgeAPIView):
         ],
     )
     def put(self, request: Request, problem_id: int) -> Response:
-        request_serializer = UpdateProblemConfigRequestSerializer(data=request.data)
-        request_serializer.is_valid(raise_exception=True)
-        updated = self._service.update_admin_config(problem_id, request_serializer.to_dto())
-        response_serializer = ProblemConfigResponseSerializer(updated)
-        return Response(response_serializer.data, status=status.HTTP_200_OK)
+        return self._update(request, problem_id)
+
+    @extend_schema(
+        tags=["Admin Problems"],
+        summary="Partially update problem grading configuration",
+        description=(
+            "Updates a subset of problem config fields (e.g. Engine, Languages, or Grading Plan) "
+            "without overwriting unspecified fields."
+        ),
+        request=UpdateProblemConfigRequestSerializer,
+        responses={
+            200: ProblemConfigResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def patch(self, request: Request, problem_id: int) -> Response:
+        return self._update(request, problem_id)
+
+
+class AdminProblemAutoPopulateController(ReejudgeAPIView):
+    permission_classes = [IsCourseStaff]
+
+    def __init__(
+        self,
+        service: ProblemConfigService | None = None,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(**kwargs)
+        self._service = (
+            service
+            if service is not None
+            else ProblemConfigService(manifest_port=BundleManifestPlanAdapter())
+        )
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        problem_id = self.kwargs.get("problem_id")
+        if isinstance(problem_id, int):
+            return self._service.resolve_course_id(problem_id)
+        return ""
+
+    @extend_schema(
+        tags=["Admin Problems"],
+        summary="Propose test_data and subtask_points from active bundle files",
+        description=(
+            "Auto-detects sample/official test groups and default subtask weights from the "
+            "problem's uploaded files without persisting any changes."
+        ),
+        request=AutoPopulateRequestSerializer,
+        responses={
+            200: AutoPopulatePlanResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, problem_id: int) -> Response:
+        serializer = AutoPopulateRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        proposal = self._service.auto_populate_grading_plan(
+            problem_id,
+            grading_type=serializer.validated_data.get("grading_type"),
+            scoring_style=serializer.validated_data.get("scoring_style"),
+        )
+        return Response(
+            AutoPopulatePlanResponseSerializer(proposal).data,
+            status=status.HTTP_200_OK,
+        )

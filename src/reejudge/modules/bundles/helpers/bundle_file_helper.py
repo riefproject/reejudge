@@ -14,6 +14,10 @@ from reejudge.core.errors.exceptions import (
 from reejudge.modules.bundles.helpers.judgels_manifest_helper import MANIFEST_FILENAME
 
 MAX_BUNDLE_FILE_PREVIEW_BYTES = 256 * 1024
+BUNDLE_SCOPE_TEST_DATA = "test_data"
+BUNDLE_SCOPE_HELPERS = "helpers"
+BUNDLE_SCOPE_ALL = "all"
+_TEST_DATA_CATEGORIES = frozenset({"test_case_input", "test_case_output"})
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 
 _FILE_CATEGORY_BY_NAME: dict[str, str] = {
@@ -177,3 +181,46 @@ def validate_file_collection_update(
             "Problem file collection exceeds the maximum extracted size.",
             details={"max_bytes": max_extracted_bytes},
         )
+
+
+def is_file_in_scope(path: str, scope: str) -> bool:
+    category = classify_bundle_file(path)
+    if category == "manifest":
+        return False
+    if scope == BUNDLE_SCOPE_ALL:
+        return True
+    if scope == BUNDLE_SCOPE_TEST_DATA:
+        return category in _TEST_DATA_CATEGORIES
+    if scope == BUNDLE_SCOPE_HELPERS:
+        return category not in _TEST_DATA_CATEGORIES
+    raise InvalidPayloadError(
+        "Unsupported bundle file scope.",
+        details={"scope": scope},
+    )
+
+
+def merge_scoped_files(
+    existing_files: dict[str, bytes],
+    uploaded_files: dict[str, bytes],
+    merge_scope: str,
+    *,
+    max_files: int,
+    max_extracted_bytes: int,
+) -> dict[str, bytes]:
+    if merge_scope not in (BUNDLE_SCOPE_TEST_DATA, BUNDLE_SCOPE_HELPERS):
+        raise InvalidPayloadError(
+            "merge_scope must be 'test_data' or 'helpers'.",
+            details={"merge_scope": merge_scope},
+        )
+    merged = dict(existing_files)
+    for raw_path, content in uploaded_files.items():
+        normalized = normalize_uploaded_bundle_file_path(raw_path)
+        validate_file_collection_update(
+            merged,
+            normalized,
+            content,
+            max_files=max_files,
+            max_extracted_bytes=max_extracted_bytes,
+        )
+        merged[normalized] = content
+    return merged

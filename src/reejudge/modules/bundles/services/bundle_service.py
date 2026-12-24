@@ -50,7 +50,9 @@ from reejudge.modules.bundles.helpers.bundle_file_helper import (
     MAX_BUNDLE_FILE_PREVIEW_BYTES,
     classify_bundle_file,
     encode_file_preview,
+    is_file_in_scope,
     list_zip_file_entries,
+    merge_scoped_files,
     normalize_bundle_entry_path,
     normalize_uploaded_bundle_file_path,
     read_zip_archive_files,
@@ -130,6 +132,25 @@ class BundleService:
             max_extracted_bytes=max_extracted,
             max_files=max_files,
         )
+        merge_scope = getattr(dto, "merge_scope", None)
+        if merge_scope is not None:
+            _, existing_files, base_manifest = self._load_latest_problem_files(dto.problem_id)
+            uploaded_files = read_zip_archive_files(dto.archive_bytes)
+            merged_files = merge_scoped_files(
+                existing_files,
+                uploaded_files,
+                merge_scope,
+                max_files=max_files,
+                max_extracted_bytes=max_extracted,
+            )
+            return self._rebuild_bundle_from_files(
+                problem=problem,
+                base_manifest=base_manifest,
+                files=merged_files,
+                uploaded_by_user_id=dto.uploaded_by_user_id,
+                explicit_subtask_points=dto.subtask_points,
+            )
+
         manifest = build_judgels_manifest(
             [entry.path for entry in entries],
             subtask_points=dto.subtask_points,
@@ -237,6 +258,53 @@ class BundleService:
             uploaded_by_user_id=dto.uploaded_by_user_id,
         )
 
+    def get_active_or_latest_manifest(self, problem_id: int) -> dict[str, object]:
+        problem = self._require_problem(problem_id)
+        if problem.active_bundle_id is not None:
+            active = self._bundle_repo.get_by_id(problem.active_bundle_id)
+            if active is not None:
+                return active.manifest_json
+        existing = self._bundle_repo.list_for_problem(problem_id)
+        return existing[0].manifest_json if existing else {}
+
+    def load_active_or_latest_files(
+        self,
+        problem_id: int,
+    ) -> tuple[dict[str, bytes], dict[str, object]]:
+        problem = self._require_problem(problem_id)
+        target = None
+        if problem.active_bundle_id is not None:
+            target = self._bundle_repo.get_by_id(problem.active_bundle_id)
+        if target is None:
+            existing = self._bundle_repo.list_for_problem(problem_id)
+            target = existing[0] if existing else None
+        if target is None or not self._storage.exists(target.storage_path):
+            return {}, {}
+        with self._storage.open_bundle(target.storage_path) as stream:
+            zip_bytes = stream.read()
+        return read_zip_archive_files(zip_bytes), target.manifest_json
+
+    def persist_manifest_bundle(
+        self,
+        *,
+        problem: ProblemConfigDTO,
+        bundle_bytes: bytes,
+        sha256: str,
+        manifest: dict[str, object],
+        file_count: int,
+        uploaded_by_user_id: int,
+        require_verification: bool = True,
+    ) -> BundleDTO:
+        return self._persist_bundle(
+            problem=problem,
+            bundle_bytes=bundle_bytes,
+            sha256=sha256,
+            manifest=manifest,
+            file_count=file_count,
+            uploaded_by_user_id=uploaded_by_user_id,
+            require_verification=require_verification,
+        )
+
     def _load_latest_problem_files(
         self,
         problem_id: int,
@@ -252,8 +320,26 @@ class BundleService:
 
     def delete_bundle_file(self, dto: DeleteBundleFileInputDTO) -> BundleDTO:
         problem, bundle, zip_bytes = self._require_bundle_zip(dto.problem_id, dto.bundle_id)
-        normalized_path = normalize_uploaded_bundle_file_path(dto.path)
         files = read_zip_archive_files(zip_bytes)
+        if dto.scope is not None:
+            remaining = {
+                path: data for path, data in files.items() if not is_file_in_scope(path, dto.scope)
+            }
+            if len(remaining) == len(files):
+                return replace(bundle, is_active=(problem.active_bundle_id == bundle.id))
+            return self._rebuild_bundle_from_files(
+                problem=problem,
+                base_manifest=bundle.manifest_json,
+                files=remaining,
+                uploaded_by_user_id=dto.uploaded_by_user_id,
+            )
+
+        if not dto.path:
+            raise InvalidPayloadError(
+                "Either 'path' or 'scope' is required.",
+                details={"fields": ["path", "scope"]},
+            )
+        normalized_path = normalize_uploaded_bundle_file_path(dto.path)
         if normalized_path not in files:
             raise ResourceNotFoundError(
                 "Bundle file not found.",
@@ -278,9 +364,14 @@ class BundleService:
         base_manifest: dict[str, object],
         files: dict[str, bytes],
         uploaded_by_user_id: int,
+        explicit_subtask_points: dict[int, float] | None = None,
     ) -> BundleDTO:
         entries = sorted(files.keys())
-        subtask_points = resolve_applicable_subtask_points(base_manifest, entries)
+        subtask_points = (
+            explicit_subtask_points
+            if explicit_subtask_points is not None
+            else resolve_applicable_subtask_points(base_manifest, entries)
+        )
         draft_error: str | None = None
         try:
             manifest = build_judgels_manifest(
@@ -320,6 +411,7 @@ class BundleService:
         file_count: int,
         uploaded_by_user_id: int,
         draft_error: str | None = None,
+        require_verification: bool = True,
     ) -> BundleDTO:
         existing = self._bundle_repo.get_by_problem_and_sha256(problem.id, sha256)
         if existing is not None:
@@ -333,7 +425,7 @@ class BundleService:
         else:
             verification_status = (
                 BundleVerificationStatus.VERIFYING.value
-                if verify_language is not None
+                if require_verification and verify_language is not None
                 else BundleVerificationStatus.READY.value
             )
         storage_path = self._storage.save_bundle(problem.id, sha256, bundle_bytes)
@@ -356,7 +448,7 @@ class BundleService:
             if is_active:
                 self._problem_repo.set_active_bundle(problem.id, created.id)
 
-        if draft_error is not None:
+        if draft_error is not None or not require_verification:
             return replace(created, is_active=is_active)
         if communicator_language is not None:
             self._enqueue_verify_program(

@@ -13,7 +13,38 @@ from reejudge.core.enums import (
     ShowCorrectness,
 )
 from reejudge.core.helpers.time_helper import to_utc
-from reejudge.modules.problems.dtos.problem_config_dto import UpdateProblemConfigDTO
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    GradingTestCasePlanDTO,
+    GradingTestGroupPlanDTO,
+    UpdateGradingPlanDTO,
+    UpdateProblemConfigDTO,
+)
+
+
+class GradingTestCasePlanRequestSerializer(serializers.Serializer):
+    input = serializers.CharField(allow_blank=False)
+    output = serializers.CharField(required=False, allow_blank=True, default="")
+    subtask_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        default=list,
+    )
+
+
+class GradingTestGroupPlanRequestSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    test_cases = GradingTestCasePlanRequestSerializer(many=True, default=list)
+
+
+class AutoPopulateRequestSerializer(serializers.Serializer):
+    grading_type = serializers.ChoiceField(
+        choices=[item.value for item in ProblemGradingType],
+        required=False,
+    )
+    scoring_style = serializers.ChoiceField(
+        choices=[item.value for item in ScoringStyle],
+        required=False,
+    )
 
 
 class UsageKeyQuerySerializer(serializers.Serializer):
@@ -69,10 +100,18 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     )
     due_date = serializers.DateTimeField(required=False, allow_null=True)
     reject_late_submissions = serializers.BooleanField(required=False)
+    test_data = GradingTestGroupPlanRequestSerializer(many=True, required=False)
+    subtask_points = serializers.ListField(
+        child=serializers.FloatField(),
+        required=False,
+    )
+    custom_scorer_file = serializers.CharField(required=False, allow_blank=True)
+    communicator_file = serializers.CharField(required=False, allow_blank=True)
 
     def to_dto(self) -> UpdateProblemConfigDTO:
         data: dict[str, Any] = dict(self.validated_data)
         kwargs: dict[str, Any] = {}
+        plan_kwargs: dict[str, Any] = {}
         for key, value in data.items():
             if key == "allowed_languages":
                 kwargs[key] = tuple(dict.fromkeys(value))
@@ -82,6 +121,27 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
                 kwargs[key] = to_utc(value) if value is not None else None
             elif key == "slug":
                 kwargs[key] = value.strip()
+            elif key == "test_data":
+                plan_kwargs["test_data"] = tuple(
+                    GradingTestGroupPlanDTO(
+                        id=int(group["id"]),
+                        test_cases=tuple(
+                            GradingTestCasePlanDTO(
+                                input=str(tc["input"]),
+                                output=str(tc.get("output", "")),
+                                subtask_ids=tuple(int(sid) for sid in tc.get("subtask_ids", [])),
+                            )
+                            for tc in group.get("test_cases", [])
+                        ),
+                    )
+                    for group in value
+                )
+            elif key == "subtask_points":
+                plan_kwargs["subtask_points"] = tuple(float(pts) for pts in value)
+            elif key in ("custom_scorer_file", "communicator_file"):
+                plan_kwargs[key] = str(value).strip()
             else:
                 kwargs[key] = value
+        if plan_kwargs:
+            kwargs["grading_plan"] = UpdateGradingPlanDTO(**plan_kwargs)
         return UpdateProblemConfigDTO(**kwargs)
