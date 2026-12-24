@@ -11,7 +11,12 @@ from reejudge.modules.problems.dtos.statement_dto import (
 class StatementStorePort(Protocol):
     """Port for reading and toggling visibility of Open edX HTML statement XBlocks."""
 
-    def list_course_html_blocks(self, course_id: str) -> list[CourseHtmlBlockDTO]: ...
+    def list_course_html_blocks(
+        self,
+        course_id: str,
+        *,
+        problem_usage_key: str | None = None,
+    ) -> list[CourseHtmlBlockDTO]: ...
 
     def get_html_block(self, usage_key: str) -> ResolvedStatementDTO | None: ...
 

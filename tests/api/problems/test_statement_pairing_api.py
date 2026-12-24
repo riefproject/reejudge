@@ -32,8 +32,18 @@ class _InMemoryStatementStore:
             ),
         }
 
-    def list_course_html_blocks(self, course_id: str) -> list[CourseHtmlBlockDTO]:
+    def list_course_html_blocks(
+        self,
+        course_id: str,
+        *,
+        problem_usage_key: str | None = None,
+    ) -> list[CourseHtmlBlockDTO]:
         del course_id
+        items = (
+            [self.blocks[HTML_KEY_1]]
+            if problem_usage_key == "block-v1:Polban+CS101+2026+type@reejudge+block@p1"
+            else list(self.blocks.values())
+        )
         return [
             CourseHtmlBlockDTO(
                 usage_key=item.usage_key,
@@ -41,7 +51,7 @@ class _InMemoryStatementStore:
                 parent_display_name="Unit 1",
                 visible_to_staff_only=item.visible_to_staff_only,
             )
-            for item in self.blocks.values()
+            for item in items
         ]
 
     def get_html_block(self, usage_key: str) -> ResolvedStatementDTO | None:
@@ -108,11 +118,24 @@ def test_statement_pairing_end_to_end_api() -> None:
         forbidden = learner_client.get(f"/api/reejudge/v1/admin/courses/{COURSE_ID}/html-blocks/")
         assert forbidden.status_code == 403
 
-        # Staff lists available HTML blocks
+        # Staff lists available HTML blocks (course-wide and scoped to problem sequence)
         list_resp = staff_client.get(f"/api/reejudge/v1/admin/courses/{COURSE_ID}/html-blocks/")
         assert list_resp.status_code == 200
         assert len(list_resp.data["blocks"]) == 2
         assert all(b["linked_problem_id"] is None for b in list_resp.data["blocks"])
+
+        scoped_resp = staff_client.get(
+            f"/api/reejudge/v1/admin/courses/{COURSE_ID}/html-blocks/",
+            {"problem_id": p1.id},
+        )
+        assert scoped_resp.status_code == 200
+        assert [b["usage_key"] for b in scoped_resp.data["blocks"]] == [HTML_KEY_1]
+
+        missing_scoped = staff_client.get(
+            f"/api/reejudge/v1/admin/courses/{COURSE_ID}/html-blocks/",
+            {"problem_id": 999999},
+        )
+        assert missing_scoped.status_code == 404
 
         # Pair HTML_KEY_1 to p1
         patch_resp = staff_client.patch(

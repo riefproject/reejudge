@@ -216,15 +216,32 @@ class ProblemConfigService:
                 updated = _attach_grading_plan(updated, plan)
         return self._attach_statement(updated)
 
-    def list_course_html_blocks(self, course_id: str) -> list[HtmlBlockOptionDTO]:
+    def list_course_html_blocks(
+        self,
+        course_id: str,
+        *,
+        problem_id: int | None = None,
+    ) -> list[HtmlBlockOptionDTO]:
         normalized = course_id.strip()
         if not normalized:
             raise InvalidPayloadError(
                 "course_id is required.",
                 details={"field": "course_id"},
             )
+        problem_usage_key: str | None = None
+        if problem_id is not None:
+            problem = self._repository.get_by_id(problem_id)
+            if problem is None or problem.course_id != normalized:
+                raise ResourceNotFoundError(
+                    "Problem configuration not found.",
+                    details={"problem_id": problem_id, "course_id": normalized},
+                )
+            problem_usage_key = problem.usage_key
         blocks = (
-            self._statement_store.list_course_html_blocks(normalized)
+            self._statement_store.list_course_html_blocks(
+                normalized,
+                problem_usage_key=problem_usage_key,
+            )
             if self._statement_store is not None
             else []
         )

@@ -109,8 +109,13 @@ class FakeStatementStore:
         self._blocks = dict(blocks)
         self.visibility_calls: list[tuple[str, bool, int]] = []
 
-    def list_course_html_blocks(self, course_id: str) -> list[CourseHtmlBlockDTO]:
-        del course_id
+    def list_course_html_blocks(
+        self,
+        course_id: str,
+        *,
+        problem_usage_key: str | None = None,
+    ) -> list[CourseHtmlBlockDTO]:
+        del course_id, problem_usage_key
         return [
             CourseHtmlBlockDTO(
                 usage_key=item.usage_key,

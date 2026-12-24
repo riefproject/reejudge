@@ -8,15 +8,39 @@ from reejudge.edx_bridge.statement_store import OpenEdxStatementStore
 
 class FakeModulestore:
     def __init__(self) -> None:
+        self.seq1 = SimpleNamespace(
+            location="block-v1:Org+CS101+2026+type@sequential+block@seq1",
+            display_name="Praktikum 1",
+            category="sequential",
+            children=["block-v1:Org+CS101+2026+type@vertical+block@u1"],
+        )
         self.parent = SimpleNamespace(
             location="block-v1:Org+CS101+2026+type@vertical+block@u1",
             display_name="Unit 1: Warmup",
+            category="vertical",
+            children=[
+                "block-v1:Org+CS101+2026+type@html+block@stmt1",
+                "block-v1:Org+CS101+2026+type@reejudge+block@oj1",
+            ],
         )
         self.html_block = SimpleNamespace(
             location="block-v1:Org+CS101+2026+type@html+block@stmt1",
             display_name="A + B Statement",
+            category="html",
             data="<p>Read A and B.</p>",
             visible_to_staff_only=False,
+        )
+        self.other_seq_html = SimpleNamespace(
+            location="block-v1:Org+CS101+2026+type@html+block@lecture1",
+            display_name="Lecture Notes",
+            category="html",
+            data="<p>Unrelated lecture.</p>",
+            visible_to_staff_only=False,
+        )
+        self.oj_block = SimpleNamespace(
+            location="block-v1:Org+CS101+2026+type@reejudge+block@oj1",
+            display_name="OJ Problem 1",
+            category="reejudge",
         )
         self.updated_calls: list[tuple[str, bool, int]] = []
         self.published_calls: list[tuple[str, int]] = []
@@ -32,18 +56,25 @@ class FakeModulestore:
     ) -> list[object]:
         del course_key
         assert qualifiers == {"category": "html"}
-        return [self.html_block]
+        return [self.html_block, self.other_seq_html]
 
     def get_parent_location(self, location: str) -> str | None:
-        if location == self.html_block.location:
+        if location in (self.html_block.location, self.oj_block.location):
             return self.parent.location
+        if location == self.parent.location:
+            return self.seq1.location
         return None
 
     def get_item(self, key: str) -> object:
-        if key == self.html_block.location:
-            return self.html_block
-        if key == self.parent.location:
-            return self.parent
+        by_key = {
+            self.seq1.location: self.seq1,
+            self.parent.location: self.parent,
+            self.html_block.location: self.html_block,
+            self.other_seq_html.location: self.other_seq_html,
+            self.oj_block.location: self.oj_block,
+        }
+        if key in by_key:
+            return by_key[key]
         raise KeyError(key)
 
     def update_item(self, item: SimpleNamespace, user_id: int) -> None:
@@ -76,11 +107,17 @@ def test_open_edx_statement_store_reads_and_toggles_visibility() -> None:
     )
 
     blocks = store.list_course_html_blocks("course-v1:Org+CS101+2026")
-    assert len(blocks) == 1
-    assert blocks[0].usage_key == fake.html_block.location
-    assert blocks[0].display_name == "A + B Statement"
-    assert blocks[0].parent_display_name == "Unit 1: Warmup"
-    assert blocks[0].visible_to_staff_only is False
+    assert len(blocks) == 2
+
+    seq_blocks = store.list_course_html_blocks(
+        "course-v1:Org+CS101+2026",
+        problem_usage_key=fake.oj_block.location,
+    )
+    assert len(seq_blocks) == 1
+    assert seq_blocks[0].usage_key == fake.html_block.location
+    assert seq_blocks[0].display_name == "A + B Statement"
+    assert seq_blocks[0].parent_display_name == "Unit 1: Warmup"
+    assert seq_blocks[0].visible_to_staff_only is False
 
     resolved = store.get_html_block(fake.html_block.location)
     assert resolved is not None

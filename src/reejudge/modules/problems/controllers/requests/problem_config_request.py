@@ -55,6 +55,17 @@ class UsageKeyQuerySerializer(serializers.Serializer):
     )
 
 
+class CourseHtmlBlocksQuerySerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        help_text=(
+            "Optional numeric problem_id to restrict HTML block options to the same Open edX "
+            "sequence (subsection) as the problem."
+        ),
+    )
+
+
 class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
     statement_usage_key = serializers.CharField(
