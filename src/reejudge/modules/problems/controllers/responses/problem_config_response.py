@@ -9,6 +9,8 @@ from reejudge.core.errors.error_response import (
 
 __all__ = [
     "AutoPopulatePlanResponseSerializer",
+    "CourseHtmlBlockOptionResponseSerializer",
+    "CourseHtmlBlocksResponseSerializer",
     "ErrorDetailResponseSerializer",
     "ErrorEnvelopeResponseSerializer",
     "GradingTestCasePlanResponseSerializer",
@@ -16,6 +18,20 @@ __all__ = [
     "ProblemConfigResponseSerializer",
     "ProblemSummaryResponseSerializer",
 ]
+
+
+class CourseHtmlBlockOptionResponseSerializer(serializers.Serializer):
+    usage_key = serializers.CharField()
+    display_name = serializers.CharField()
+    parent_display_name = serializers.CharField(allow_blank=True)
+    visible_to_staff_only = serializers.BooleanField()
+    linked_problem_id = serializers.IntegerField(allow_null=True)
+    linked_problem_slug = serializers.CharField(allow_null=True)
+
+
+class CourseHtmlBlocksResponseSerializer(serializers.Serializer):
+    course_id = serializers.CharField()
+    blocks = CourseHtmlBlockOptionResponseSerializer(many=True)
 
 
 class GradingTestCasePlanResponseSerializer(serializers.Serializer):
@@ -48,6 +64,9 @@ class ProblemSummaryResponseSerializer(serializers.Serializer):
     allow_custom_run = serializers.BooleanField()
     max_score = serializers.FloatField()
     due_date = serializers.DateTimeField(allow_null=True)
+    statement_usage_key = serializers.CharField(allow_null=True)
+    statement_html = serializers.CharField(allow_null=True)
+    statement_status = serializers.CharField()
 
 
 class ProblemConfigResponseSerializer(serializers.Serializer):
@@ -55,6 +74,9 @@ class ProblemConfigResponseSerializer(serializers.Serializer):
     usage_key = serializers.CharField()
     course_id = serializers.CharField()
     slug = serializers.CharField()
+    statement_usage_key = serializers.CharField(allow_null=True)
+    statement_html = serializers.CharField(allow_null=True)
+    statement_status = serializers.CharField()
     active_bundle_id = serializers.IntegerField(allow_null=True)
     mode = serializers.CharField()
     grading_type = serializers.CharField()

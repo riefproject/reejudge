@@ -28,6 +28,12 @@ class ProblemConfigRepositoryPort(Protocol):
 
     def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]: ...
 
+    def get_by_course_and_statement_usage_key(
+        self,
+        course_id: str,
+        statement_usage_key: str,
+    ) -> ProblemConfigDTO | None: ...
+
     def update_config(
         self,
         problem_id: int,

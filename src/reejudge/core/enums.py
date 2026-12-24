@@ -116,3 +116,9 @@ class TriggerKind(StrEnum):
 class ScoreboardView(StrEnum):
     OFFICIAL = "OFFICIAL"
     FROZEN = "FROZEN"
+
+
+class StatementLinkStatus(StrEnum):
+    UNLINKED = "UNLINKED"
+    LINKED = "LINKED"
+    MISSING = "MISSING"

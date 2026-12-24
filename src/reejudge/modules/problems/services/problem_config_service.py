@@ -15,6 +15,7 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemSummaryDTO,
     UpdateProblemConfigDTO,
 )
+from reejudge.modules.problems.dtos.statement_dto import HtmlBlockOptionDTO
 from reejudge.modules.problems.helpers.config_validation_helper import (
     to_problem_summary,
     validate_problem_config_update,
@@ -22,8 +23,14 @@ from reejudge.modules.problems.helpers.config_validation_helper import (
 from reejudge.modules.problems.helpers.starter_code_helper import (
     validate_and_normalize_starter_code,
 )
+from reejudge.modules.problems.helpers.statement_helper import (
+    merge_html_block_options,
+    normalize_statement_usage_key,
+    resolve_statement_state,
+)
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
 from reejudge.modules.problems.interfaces.manifest_port import ProblemBundleManifestPort
+from reejudge.modules.problems.interfaces.statement_port import StatementStorePort
 from reejudge.modules.problems.repositories.problem_config_repository import (
     ProblemConfigRepository,
 )
@@ -52,11 +59,29 @@ class ProblemConfigService:
         self,
         repository: ProblemConfigRepositoryPort | None = None,
         manifest_port: ProblemBundleManifestPort | None = None,
+        statement_store: StatementStorePort | None = None,
     ) -> None:
         self._repository: ProblemConfigRepositoryPort = (
             repository if repository is not None else ProblemConfigRepository()
         )
         self._manifest_port = manifest_port
+        self._statement_store = statement_store
+
+    def _attach_statement(self, config: ProblemConfigDTO) -> ProblemConfigDTO:
+        resolved = (
+            self._statement_store.get_html_block(config.statement_usage_key)
+            if self._statement_store is not None and config.statement_usage_key
+            else None
+        )
+        statement_status, statement_html = resolve_statement_state(
+            config.statement_usage_key,
+            resolved,
+        )
+        return replace(
+            config,
+            statement_html=statement_html,
+            statement_status=statement_status,
+        )
 
     def get_by_usage_key(self, usage_key: str) -> ProblemSummaryDTO:
         normalized = usage_key.strip()
@@ -71,7 +96,7 @@ class ProblemConfigService:
                 "Problem configuration not found.",
                 details={"usage_key": normalized},
             )
-        return to_problem_summary(config)
+        return to_problem_summary(self._attach_statement(config))
 
     def get_admin_config(self, problem_id: int) -> ProblemConfigDTO:
         config = self._repository.get_by_id(problem_id)
@@ -82,8 +107,8 @@ class ProblemConfigService:
             )
         if self._manifest_port is not None:
             plan = self._manifest_port.get_grading_plan(config)
-            return _attach_grading_plan(config, plan)
-        return config
+            config = _attach_grading_plan(config, plan)
+        return self._attach_statement(config)
 
     def update_admin_config(
         self,
@@ -108,6 +133,26 @@ class ProblemConfigService:
                 max_source_bytes=max_source_bytes,
             )
             normalized_dto = replace(normalized_dto, starter_code=normalized_starter)
+
+        if is_set(dto.statement_usage_key):
+            normalized_statement_key = normalize_statement_usage_key(dto.statement_usage_key)
+            if normalized_statement_key is not None:
+                existing = self._repository.get_by_course_and_statement_usage_key(
+                    current.course_id,
+                    normalized_statement_key,
+                )
+                if existing is not None and existing.id != current.id:
+                    raise InvalidPayloadError(
+                        "HTML statement block is already linked to another problem in this course.",
+                        details={
+                            "field": "statement_usage_key",
+                            "linked_problem_id": existing.id,
+                        },
+                    )
+            normalized_dto = replace(
+                normalized_dto,
+                statement_usage_key=normalized_statement_key,
+            )
 
         grading_plan = dto.grading_plan
         if grading_plan is not None and is_set(grading_plan.custom_scorer_file):
@@ -137,6 +182,27 @@ class ProblemConfigService:
                 details={"problem_id": problem_id},
             )
 
+        if is_set(normalized_dto.statement_usage_key) and self._statement_store is not None:
+            previous_key = current.statement_usage_key
+            new_key = updated.statement_usage_key
+            should_restore = (
+                bool(normalized_dto.restore_statement_visibility)
+                if is_set(normalized_dto.restore_statement_visibility)
+                else False
+            )
+            if previous_key and previous_key != new_key and should_restore:
+                self._statement_store.set_staff_only_visibility(
+                    previous_key,
+                    visible_to_staff_only=False,
+                    actor_user_id=actor_user_id,
+                )
+            if new_key:
+                self._statement_store.set_staff_only_visibility(
+                    new_key,
+                    visible_to_staff_only=True,
+                    actor_user_id=actor_user_id,
+                )
+
         if self._manifest_port is not None:
             if grading_plan is not None and grading_plan.has_any():
                 active_id, applied_plan = self._manifest_port.apply_grading_plan(
@@ -144,10 +210,26 @@ class ProblemConfigService:
                     grading_plan,
                     actor_user_id=actor_user_id,
                 )
-                return _attach_grading_plan(updated, applied_plan, active_bundle_id=active_id)
-            plan = self._manifest_port.get_grading_plan(updated)
-            return _attach_grading_plan(updated, plan)
-        return updated
+                updated = _attach_grading_plan(updated, applied_plan, active_bundle_id=active_id)
+            else:
+                plan = self._manifest_port.get_grading_plan(updated)
+                updated = _attach_grading_plan(updated, plan)
+        return self._attach_statement(updated)
+
+    def list_course_html_blocks(self, course_id: str) -> list[HtmlBlockOptionDTO]:
+        normalized = course_id.strip()
+        if not normalized:
+            raise InvalidPayloadError(
+                "course_id is required.",
+                details={"field": "course_id"},
+            )
+        blocks = (
+            self._statement_store.list_course_html_blocks(normalized)
+            if self._statement_store is not None
+            else []
+        )
+        course_problems = self._repository.list_by_course(normalized)
+        return merge_html_block_options(blocks, course_problems)
 
     def auto_populate_grading_plan(
         self,

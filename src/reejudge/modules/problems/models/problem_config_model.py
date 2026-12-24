@@ -23,6 +23,7 @@ class ProblemConfig(models.Model):
     usage_key = models.CharField(max_length=255, unique=True)
     course_id = models.CharField(max_length=255, db_index=True)
     slug = models.CharField(max_length=128)
+    statement_usage_key = models.CharField(max_length=255, null=True, blank=True)
     active_bundle = models.ForeignKey(
         "reejudge.TestcaseBundle",
         null=True,
@@ -79,3 +80,9 @@ class ProblemConfig(models.Model):
     class Meta:
         app_label = "reejudge"
         db_table = "oj_problem_config"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("course_id", "statement_usage_key"),
+                name="uq_oj_problem_course_statement_key",
+            ),
+        ]

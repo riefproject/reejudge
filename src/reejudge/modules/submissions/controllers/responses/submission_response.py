@@ -124,3 +124,6 @@ class EditorStateResponseSerializer(serializers.Serializer):
         child=LanguageInitialCodeResponseSerializer(),
     )
     starter_code = serializers.DictField(child=serializers.CharField())
+    statement_usage_key = serializers.CharField(allow_null=True)
+    statement_html = serializers.CharField(allow_null=True)
+    statement_status = serializers.CharField()

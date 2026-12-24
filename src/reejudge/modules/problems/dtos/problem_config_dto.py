@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 
-from reejudge.core.enums import ProblemGradingType
+from reejudge.core.enums import ProblemGradingType, StatementLinkStatus
 from reejudge.core.types import UNSET, MaybeUnset
 
 
@@ -71,6 +71,9 @@ class ProblemConfigDTO:
     updated_at: datetime
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    statement_usage_key: str | None = None
+    statement_html: str | None = None
+    statement_status: str = StatementLinkStatus.UNLINKED.value
     test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
     subtask_points: tuple[float, ...] = ()
     custom_scorer_file: str = ""
@@ -92,6 +95,9 @@ class ProblemSummaryDTO:
     due_date: datetime | None
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    statement_usage_key: str | None = None
+    statement_html: str | None = None
+    statement_status: str = StatementLinkStatus.UNLINKED.value
     test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
     subtask_points: tuple[float, ...] = ()
     custom_scorer_file: str = ""
@@ -101,6 +107,8 @@ class ProblemSummaryDTO:
 @dataclass(frozen=True, slots=True)
 class UpdateProblemConfigDTO:
     slug: MaybeUnset[str] = UNSET
+    statement_usage_key: MaybeUnset[str | None] = UNSET
+    restore_statement_visibility: MaybeUnset[bool] = UNSET
     mode: MaybeUnset[str] = UNSET
     grading_type: MaybeUnset[str] = UNSET
     scoring_style: MaybeUnset[str] = UNSET
@@ -124,7 +132,8 @@ class UpdateProblemConfigDTO:
         return {
             item.name: value
             for item in fields(self)
-            if item.name != "grading_plan" and (value := getattr(self, item.name)) is not UNSET
+            if item.name not in ("grading_plan", "restore_statement_visibility")
+            and (value := getattr(self, item.name)) is not UNSET
         }
 
 

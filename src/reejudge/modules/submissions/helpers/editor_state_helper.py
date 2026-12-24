@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from reejudge.core.enums import LanguageCode
+from reejudge.core.enums import LanguageCode, StatementLinkStatus
 from reejudge.modules.problems.helpers.starter_code_helper import filter_starter_code_for_languages
 from reejudge.modules.submissions.dtos.editor_state_dto import (
     EditorStateDTO,
@@ -18,6 +18,9 @@ def resolve_editor_state(
     allowed_languages: Sequence[str],
     starter_code: Mapping[str, str],
     latest_submissions: Mapping[str, LatestLanguageSubmissionDTO],
+    statement_usage_key: str | None = None,
+    statement_html: str | None = None,
+    statement_status: str = StatementLinkStatus.UNLINKED.value,
 ) -> EditorStateDTO:
     allowed_tuple = tuple(allowed_languages)
     filtered_starter = filter_starter_code_for_languages(starter_code, allowed_tuple)
@@ -80,4 +83,7 @@ def resolve_editor_state(
         last_submitted_at=last_submitted_at,
         initial_code_by_language=initial_by_language,
         starter_code=filtered_starter,
+        statement_usage_key=statement_usage_key,
+        statement_html=statement_html,
+        statement_status=statement_status,
     )

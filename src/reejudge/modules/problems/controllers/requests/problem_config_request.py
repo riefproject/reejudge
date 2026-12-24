@@ -57,6 +57,20 @@ class UsageKeyQuerySerializer(serializers.Serializer):
 
 class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    statement_usage_key = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="Optional Open edX HTML XBlock usage_key linked as this problem's statement.",
+    )
+    restore_statement_visibility = serializers.BooleanField(
+        required=False,
+        help_text=(
+            "When unlinking or switching statement_usage_key, set visible_to_staff_only=False "
+            "on the previously linked HTML block."
+        ),
+    )
     mode = serializers.ChoiceField(
         choices=[item.value for item in ProblemMode],
         required=False,
@@ -121,6 +135,8 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
                 kwargs[key] = to_utc(value) if value is not None else None
             elif key == "slug":
                 kwargs[key] = value.strip()
+            elif key == "statement_usage_key":
+                kwargs[key] = value.strip() if isinstance(value, str) else value
             elif key == "test_data":
                 plan_kwargs["test_data"] = tuple(
                     GradingTestGroupPlanDTO(

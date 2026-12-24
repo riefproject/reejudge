@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
+from reejudge.edx_bridge.statement_store import OpenEdxStatementStore
 from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
 from reejudge.modules.problems.controllers.requests import (
     AutoPopulateRequestSerializer,
@@ -38,7 +39,11 @@ class ProblemByUsageKeyController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._service = service if service is not None else ProblemConfigService()
+        self._service = (
+            service
+            if service is not None
+            else ProblemConfigService(statement_store=OpenEdxStatementStore())
+        )
 
     def get_course_id(self, request: Request) -> str:
         usage_key = request.query_params.get("usage_key", "")
@@ -78,7 +83,10 @@ class AdminProblemConfigController(ReejudgeAPIView):
         self._service = (
             service
             if service is not None
-            else ProblemConfigService(manifest_port=BundleManifestPlanAdapter())
+            else ProblemConfigService(
+                manifest_port=BundleManifestPlanAdapter(),
+                statement_store=OpenEdxStatementStore(),
+            )
         )
 
     def get_course_id(self, request: Request) -> str:
@@ -176,7 +184,10 @@ class AdminProblemAutoPopulateController(ReejudgeAPIView):
         self._service = (
             service
             if service is not None
-            else ProblemConfigService(manifest_port=BundleManifestPlanAdapter())
+            else ProblemConfigService(
+                manifest_port=BundleManifestPlanAdapter(),
+                statement_store=OpenEdxStatementStore(),
+            )
         )
 
     def get_course_id(self, request: Request) -> str:

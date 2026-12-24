@@ -9,6 +9,7 @@ from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 _UPDATABLE_FIELDS = frozenset(
     {
         "slug",
+        "statement_usage_key",
         "mode",
         "grading_type",
         "scoring_style",
@@ -36,6 +37,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         usage_key=instance.usage_key,
         course_id=instance.course_id,
         slug=instance.slug,
+        statement_usage_key=instance.statement_usage_key,
         active_bundle_id=instance.active_bundle_id,
         mode=instance.mode,
         grading_type=instance.grading_type,
@@ -84,6 +86,19 @@ class ProblemConfigRepository:
     def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]:
         queryset = ProblemConfig.objects.with_active_bundle().for_course(course_id).order_by("id")
         return [_to_dto(item) for item in queryset]
+
+    def get_by_course_and_statement_usage_key(
+        self,
+        course_id: str,
+        statement_usage_key: str,
+    ) -> ProblemConfigDTO | None:
+        instance = (
+            ProblemConfig.objects.with_active_bundle()
+            .for_course(course_id)
+            .filter(statement_usage_key=statement_usage_key)
+            .first()
+        )
+        return _to_dto(instance) if instance is not None else None
 
     def update_config(
         self,

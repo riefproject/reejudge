@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from reejudge.core.enums import StatementLinkStatus
+
 
 @dataclass(frozen=True, slots=True)
 class LatestLanguageSubmissionDTO:
@@ -31,3 +33,6 @@ class EditorStateDTO:
     last_submitted_at: datetime | None
     initial_code_by_language: dict[str, LanguageInitialCodeDTO]
     starter_code: dict[str, str]
+    statement_usage_key: str | None = None
+    statement_html: str | None = None
+    statement_status: str = StatementLinkStatus.UNLINKED.value

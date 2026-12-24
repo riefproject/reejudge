@@ -5,8 +5,12 @@ from reejudge.modules.problems.controllers.problem_config_controller import (
     AdminProblemConfigController,
     ProblemByUsageKeyController,
 )
+from reejudge.modules.problems.controllers.problem_statement_controller import (
+    AdminCourseHtmlBlocksController,
+)
 
 __all__ = [
+    "AdminCourseHtmlBlocksController",
     "AdminProblemAutoPopulateController",
     "AdminProblemConfigController",
     "ProblemByUsageKeyController",

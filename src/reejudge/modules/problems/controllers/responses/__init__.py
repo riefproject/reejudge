@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from reejudge.modules.problems.controllers.responses.problem_config_response import (
     AutoPopulatePlanResponseSerializer,
+    CourseHtmlBlockOptionResponseSerializer,
+    CourseHtmlBlocksResponseSerializer,
     ErrorDetailResponseSerializer,
     ErrorEnvelopeResponseSerializer,
     GradingTestCasePlanResponseSerializer,
@@ -12,6 +14,8 @@ from reejudge.modules.problems.controllers.responses.problem_config_response imp
 
 __all__ = [
     "AutoPopulatePlanResponseSerializer",
+    "CourseHtmlBlockOptionResponseSerializer",
+    "CourseHtmlBlocksResponseSerializer",
     "ErrorDetailResponseSerializer",
     "ErrorEnvelopeResponseSerializer",
     "GradingTestCasePlanResponseSerializer",
