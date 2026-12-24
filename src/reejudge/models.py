@@ -9,7 +9,12 @@ from reejudge.modules.contests.models import (
 )
 from reejudge.modules.grading.models import GradingRun, GradingTelemetry, UserProblemScore
 from reejudge.modules.problems.models import ProblemConfig
-from reejudge.modules.submissions.models import CustomRun, Submission, SubmissionSource
+from reejudge.modules.submissions.models import (
+    CustomRun,
+    Submission,
+    SubmissionReadModel,
+    SubmissionSource,
+)
 
 __all__ = [
     "Contest",
@@ -21,6 +26,7 @@ __all__ = [
     "GradingTelemetry",
     "ProblemConfig",
     "Submission",
+    "SubmissionReadModel",
     "SubmissionSource",
     "TestcaseBundle",
     "UserProblemScore",

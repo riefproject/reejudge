@@ -17,6 +17,7 @@ from reejudge.modules.problems.models import ProblemConfig
 from reejudge.modules.submissions.models import CustomRun, Submission
 from reejudge.modules.submissions.repositories import (
     CustomRunRepository,
+    SubmissionReadModelRepository,
     SubmissionRepository,
 )
 
@@ -102,6 +103,7 @@ def test_admin_course_submissions_rejudge_and_cleanup_command(
         verdict=Verdict.AC.value,
         raw_score=100.0,
     )
+    SubmissionReadModelRepository().backfill_for_course(problem.course_id)
 
     client = APIClient()
     client.force_authenticate(user=learner)

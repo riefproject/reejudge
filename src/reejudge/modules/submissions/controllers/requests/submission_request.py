@@ -59,4 +59,9 @@ class AdminSubmissionsQuerySerializer(PaginationQuerySerializer):
         choices=[item.value for item in Verdict],
         required=False,
     )
+    title = serializers.CharField(required=False, allow_blank=True)
+    course = serializers.CharField(required=False, allow_blank=True)
+    chapter = serializers.CharField(required=False, allow_blank=True)
+    slug = serializers.CharField(required=False, allow_blank=True)
+    username = serializers.CharField(required=False, allow_blank=True)
     include_source = serializers.BooleanField(required=False, default=False)

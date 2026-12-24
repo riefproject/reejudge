@@ -28,6 +28,9 @@ from reejudge.modules.problems.controllers.samples import (
     UPDATE_PROBLEM_CONFIG_REQUEST_EXAMPLE,
 )
 from reejudge.modules.problems.services import ProblemConfigService
+from reejudge.modules.submissions.services.read_model_sync_adapter import (
+    SubmissionReadModelMetadataSyncAdapter,
+)
 
 
 class ProblemByUsageKeyController(ReejudgeAPIView):
@@ -86,6 +89,7 @@ class AdminProblemConfigController(ReejudgeAPIView):
             else ProblemConfigService(
                 manifest_port=BundleManifestPlanAdapter(),
                 statement_store=OpenEdxStatementStore(),
+                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
             )
         )
 
@@ -187,6 +191,7 @@ class AdminProblemAutoPopulateController(ReejudgeAPIView):
             else ProblemConfigService(
                 manifest_port=BundleManifestPlanAdapter(),
                 statement_store=OpenEdxStatementStore(),
+                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
             )
         )
 

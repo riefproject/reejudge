@@ -18,6 +18,9 @@ from reejudge.modules.problems.controllers.responses import (
 )
 from reejudge.modules.problems.dtos.directory_dto import ProblemDirectoryFilterDTO
 from reejudge.modules.problems.services.problem_directory_service import ProblemDirectoryService
+from reejudge.modules.submissions.services.read_model_sync_adapter import (
+    SubmissionReadModelMetadataSyncAdapter,
+)
 
 
 class AdminCourseProblemsController(ReejudgeAPIView):
@@ -32,7 +35,10 @@ class AdminCourseProblemsController(ReejudgeAPIView):
         self._service = (
             service
             if service is not None
-            else ProblemDirectoryService(directory_store=OpenEdxProblemDirectoryStore())
+            else ProblemDirectoryService(
+                directory_store=OpenEdxProblemDirectoryStore(),
+                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
+            )
         )
 
     def get_course_id(self, request: Request) -> str:
@@ -99,7 +105,10 @@ class AdminCourseProblemsSyncController(ReejudgeAPIView):
         self._service = (
             service
             if service is not None
-            else ProblemDirectoryService(directory_store=OpenEdxProblemDirectoryStore())
+            else ProblemDirectoryService(
+                directory_store=OpenEdxProblemDirectoryStore(),
+                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
+            )
         )
 
     def get_course_id(self, request: Request) -> str:

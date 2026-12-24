@@ -7,6 +7,7 @@ from reejudge.modules.submissions.dtos.editor_state_dto import (
 )
 from reejudge.modules.submissions.dtos.submission_dto import (
     AdminSubmissionFilterDTO,
+    AdminSubmissionPageDTO,
     BulkRejudgeResultDTO,
     CustomRunInputDTO,
     CustomRunOutputDTO,
@@ -22,6 +23,7 @@ from reejudge.modules.submissions.dtos.submission_dto import (
 
 __all__ = [
     "AdminSubmissionFilterDTO",
+    "AdminSubmissionPageDTO",
     "BulkRejudgeResultDTO",
     "CustomRunInputDTO",
     "CustomRunOutputDTO",

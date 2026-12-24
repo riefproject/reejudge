@@ -30,6 +30,7 @@ def test_all_ten_models_use_oj_table_prefix_and_no_auth_user_fk() -> None:
         "oj_problem_config",
         "oj_testcase_bundle",
         "oj_submission",
+        "oj_submission_read_model",
         "oj_submission_source",
         "oj_custom_run",
         "oj_grading_run",

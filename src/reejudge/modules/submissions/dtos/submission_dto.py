@@ -65,6 +65,10 @@ class SubmissionRecordDTO:
     details_json: dict[str, Any] | None
     graded_at: datetime | None
     source_code: str | None = None
+    problem_title: str = ""
+    problem_slug: str = ""
+    chapter: str = ""
+    username: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +140,10 @@ class SubmissionHistoryItemDTO:
     graded_at: datetime | None
     source_code: str | None = None
     details_json: dict[str, Any] | None = None
+    problem_title: str = ""
+    problem_slug: str = ""
+    chapter: str = ""
+    username: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,9 +168,20 @@ class AdminSubmissionFilterDTO:
     user_id: int | None = None
     status: str | None = None
     verdict: str | None = None
+    title: str | None = None
+    course: str | None = None
+    chapter: str | None = None
+    slug: str | None = None
+    username: str | None = None
     include_source: bool = False
     limit: int = 50
     offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AdminSubmissionPageDTO:
+    total_count: int
+    results: tuple[SubmissionHistoryItemDTO, ...]
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,6 +17,7 @@ from reejudge.modules.problems.interfaces import (
 from reejudge.modules.problems.repositories import ProblemConfigRepository
 from reejudge.modules.submissions.dtos import (
     AdminSubmissionFilterDTO,
+    AdminSubmissionPageDTO,
     EditorStateDTO,
     SubmissionHistoryItemDTO,
     SubmissionRecordDTO,
@@ -55,6 +56,10 @@ def _to_history_item(
         graded_at=record.graded_at,
         source_code=record.source_code,
         details_json=masked.details_json,
+        problem_title=record.problem_title,
+        problem_slug=record.problem_slug,
+        chapter=record.chapter,
+        username=record.username,
     )
 
 
@@ -164,18 +169,32 @@ class SubmissionQueryService:
         course_id: str,
         filters: AdminSubmissionFilterDTO | None = None,
     ) -> list[SubmissionHistoryItemDTO]:
+        page = self.search_course_submissions_for_admin(course_id, filters)
+        return list(page.results)
+
+    def search_course_submissions_for_admin(
+        self,
+        course_id: str,
+        filters: AdminSubmissionFilterDTO | None = None,
+    ) -> AdminSubmissionPageDTO:
         effective = filters if filters is not None else AdminSubmissionFilterDTO()
-        records = self._submission_repo.list_for_course_admin(
-            course_id,
-            problem_id=effective.problem_id,
-            user_id=effective.user_id,
-            status=effective.status,
-            verdict=effective.verdict,
-            include_source=effective.include_source,
-            limit=effective.limit,
-            offset=effective.offset,
-        )
-        return [_to_history_item(item, should_mask=False) for item in records]
+        search_fn = getattr(self._submission_repo, "search_for_course_admin", None)
+        if callable(search_fn):
+            total_count, records = search_fn(course_id, effective)
+        else:
+            records = self._submission_repo.list_for_course_admin(
+                course_id,
+                problem_id=effective.problem_id,
+                user_id=effective.user_id,
+                status=effective.status,
+                verdict=effective.verdict,
+                include_source=effective.include_source,
+                limit=effective.limit,
+                offset=effective.offset,
+            )
+            total_count = len(records)
+        items = tuple(_to_history_item(item, should_mask=False) for item in records)
+        return AdminSubmissionPageDTO(total_count=total_count, results=items)
 
     def get_submission_detail(
         self,

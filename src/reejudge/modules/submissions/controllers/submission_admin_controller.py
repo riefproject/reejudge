@@ -50,19 +50,29 @@ class AdminCourseSubmissionsController(ReejudgeAPIView):
         page = data["page"]
         page_size = data["page_size"]
 
-        items = self._service.list_course_submissions_for_admin(
+        result_page = self._service.search_course_submissions_for_admin(
             course_id,
             AdminSubmissionFilterDTO(
                 problem_id=data.get("problem_id"),
                 user_id=data.get("user_id"),
                 status=data.get("status"),
                 verdict=data.get("verdict"),
+                title=(data.get("title") or "").strip() or None,
+                course=(data.get("course") or "").strip() or None,
+                chapter=(data.get("chapter") or "").strip() or None,
+                slug=(data.get("slug") or "").strip() or None,
+                username=(data.get("username") or "").strip() or None,
                 include_source=data.get("include_source", False),
                 limit=page_size,
                 offset=(page - 1) * page_size,
             ),
         )
-        payload = {"page": page, "page_size": page_size, "results": items}
+        payload = {
+            "page": page,
+            "page_size": page_size,
+            "total_count": result_page.total_count,
+            "results": result_page.results,
+        }
         return Response(
             SubmissionHistoryListResponseSerializer(payload).data,
             status=status.HTTP_200_OK,

@@ -15,6 +15,7 @@ from reejudge.modules.grading.repositories.user_problem_score_repository import 
 )
 from reejudge.modules.submissions.dtos.editor_state_dto import LatestLanguageSubmissionDTO
 from reejudge.modules.submissions.dtos.submission_dto import (
+    AdminSubmissionFilterDTO,
     RejudgeResultDTO,
     SubmissionRecordDTO,
     SubmitCodeOutputDTO,
@@ -22,6 +23,9 @@ from reejudge.modules.submissions.dtos.submission_dto import (
 )
 from reejudge.modules.submissions.models.submission_model import Submission
 from reejudge.modules.submissions.models.submission_source_model import SubmissionSource
+from reejudge.modules.submissions.repositories.submission_read_model_repository import (
+    SubmissionReadModelRepository,
+)
 
 
 def _to_record_dto(sub: Submission, *, include_source: bool = False) -> SubmissionRecordDTO:
@@ -61,9 +65,11 @@ class SubmissionRepository:
         *,
         grading_run_repo: GradingRunRepository | None = None,
         user_score_repo: UserProblemScoreRepository | None = None,
+        read_model_repo: SubmissionReadModelRepository | None = None,
     ) -> None:
         self._grading_run_repo = grading_run_repo or GradingRunRepository()
         self._user_score_repo = user_score_repo or UserProblemScoreRepository()
+        self._read_model_repo = read_model_repo or SubmissionReadModelRepository()
 
     def create_official_submission_with_run(
         self,
@@ -109,6 +115,17 @@ class SubmissionRepository:
             )
             sub.latest_grading_run = run
             sub.save(update_fields=["latest_grading_run"])
+            self._read_model_repo.upsert_for_submission(
+                submission_id=sub.id,
+                problem_id=problem_id,
+                course_id=course_id,
+                user_id=user_id,
+                language=language,
+                status=run.status,
+                is_late=is_late,
+                is_staff_submission=is_staff_submission,
+                submitted_at=submitted_at,
+            )
 
         return SubmitCodeOutputDTO(
             submission_id=sub.id,
@@ -120,7 +137,13 @@ class SubmissionRepository:
         )
 
     def mark_run_queued_if_pending(self, grading_run_id: int, broker_msg_id: str) -> int:
-        return self._grading_run_repo.mark_queued_if_pending(grading_run_id, broker_msg_id)
+        updated = self._grading_run_repo.mark_queued_if_pending(grading_run_id, broker_msg_id)
+        if updated > 0:
+            self._read_model_repo.update_status_by_grading_run(
+                grading_run_id,
+                status=GradingStatus.QUEUED.value,
+            )
+        return updated
 
     def create_rejudge_run(
         self,
@@ -152,6 +175,15 @@ class SubmissionRepository:
             )
             sub.latest_grading_run = run
             sub.save(update_fields=["latest_grading_run"])
+            self._read_model_repo.update_grading_state(
+                sub.id,
+                status=run.status,
+                verdict=None,
+                raw_score=None,
+                max_time_ms=None,
+                max_memory_kb=None,
+                graded_at=None,
+            )
 
         return RejudgeResultDTO(
             submission_id=sub.id,
@@ -214,23 +246,40 @@ class SubmissionRepository:
         user_id: int | None = None,
         status: str | None = None,
         verdict: str | None = None,
+        title: str | None = None,
+        course: str | None = None,
+        chapter: str | None = None,
+        slug: str | None = None,
+        username: str | None = None,
         include_source: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> list[SubmissionRecordDTO]:
-        qs = Submission.objects.for_course(course_id).with_latest_run()
-        if include_source:
-            qs = qs.with_source()
-        if problem_id is not None:
-            qs = qs.filter(problem_id=problem_id)
-        if user_id is not None:
-            qs = qs.filter(user_id=user_id)
-        if status is not None:
-            qs = qs.filter(latest_grading_run__status=status)
-        if verdict is not None:
-            qs = qs.filter(latest_grading_run__verdict=verdict)
-        qs = qs.order_by("-submitted_at", "-id")[offset : offset + limit]
-        return [_to_record_dto(item, include_source=include_source) for item in qs]
+        _, rows = self.search_for_course_admin(
+            course_id,
+            AdminSubmissionFilterDTO(
+                problem_id=problem_id,
+                user_id=user_id,
+                status=status,
+                verdict=verdict,
+                title=title,
+                course=course,
+                chapter=chapter,
+                slug=slug,
+                username=username,
+                include_source=include_source,
+                limit=limit,
+                offset=offset,
+            ),
+        )
+        return rows
+
+    def search_for_course_admin(
+        self,
+        course_id: str,
+        filters: AdminSubmissionFilterDTO,
+    ) -> tuple[int, list[SubmissionRecordDTO]]:
+        return self._read_model_repo.search_for_course_admin(course_id, filters)
 
     def list_ids_for_problem(self, problem_id: int) -> list[int]:
         return list(

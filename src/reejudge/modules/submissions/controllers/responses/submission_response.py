@@ -83,11 +83,16 @@ class SubmissionHistoryItemResponseSerializer(serializers.Serializer):
     graded_at = serializers.DateTimeField(allow_null=True)
     source_code = serializers.CharField(allow_null=True)
     details_json = serializers.DictField(child=serializers.JSONField(), allow_null=True)
+    problem_title = serializers.CharField(required=False, allow_blank=True, default="")
+    problem_slug = serializers.CharField(required=False, allow_blank=True, default="")
+    chapter = serializers.CharField(required=False, allow_blank=True, default="")
+    username = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class SubmissionHistoryListResponseSerializer(serializers.Serializer):
     page = serializers.IntegerField()
     page_size = serializers.IntegerField()
+    total_count = serializers.IntegerField(required=False, allow_null=True)
     results = SubmissionHistoryItemResponseSerializer(many=True)
 
 

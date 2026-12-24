@@ -47,6 +47,9 @@ from reejudge.modules.problems.repositories.problem_config_repository import (
     ProblemConfigRepository,
 )
 from reejudge.modules.submissions.repositories.custom_run_repository import CustomRunRepository
+from reejudge.modules.submissions.repositories.submission_read_model_repository import (
+    SubmissionReadModelRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +72,7 @@ class GradingResultProcessor:
         user_score_repo: UserProblemScoreRepository | None = None,
         problem_repo: ProblemConfigRepository | None = None,
         custom_run_repo: CustomRunRepository | None = None,
+        read_model_repo: SubmissionReadModelRepository | None = None,
         bundle_repo: TestcaseBundleRepository | None = None,
         grade_sync_service: GradeSyncService | None = None,
         contest_lookup: ContestLookupPort | None = None,
@@ -78,6 +82,7 @@ class GradingResultProcessor:
         self._user_score_repo = user_score_repo or UserProblemScoreRepository()
         self._problem_repo = problem_repo or ProblemConfigRepository()
         self._custom_run_repo = custom_run_repo or CustomRunRepository()
+        self._read_model_repo = read_model_repo or SubmissionReadModelRepository()
         self._bundle_repo = bundle_repo or TestcaseBundleRepository()
         self._redis_cleaner = ResultRedisCleaner(broker=broker, contest_lookup=contest_lookup)
         self._grade_sync_service = grade_sync_service or GradeSyncService(
@@ -258,7 +263,7 @@ class GradingResultProcessor:
         *,
         grade_sync_status: str,
     ) -> None:
-        self._grading_run_repo.persist_grading_result(
+        persisted = self._grading_run_repo.persist_grading_result(
             run_id=run_id,
             status=message.status,
             verdict=message.verdict,
@@ -268,6 +273,15 @@ class GradingResultProcessor:
             details_json=message.details,
             grade_sync_status=grade_sync_status,
             graded_at=utc_now(),
+        )
+        self._read_model_repo.update_grading_state(
+            persisted.submission_id,
+            status=persisted.status,
+            verdict=persisted.verdict,
+            raw_score=persisted.raw_score,
+            max_time_ms=persisted.max_time_ms,
+            max_memory_kb=persisted.max_memory_kb,
+            graded_at=persisted.graded_at,
         )
         self._telemetry_repo.upsert_for_run(
             grading_run_id=run_id,

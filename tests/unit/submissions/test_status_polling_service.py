@@ -20,6 +20,7 @@ from reejudge.modules.problems.models import ProblemConfig
 from reejudge.modules.submissions.dtos import AdminSubmissionFilterDTO
 from reejudge.modules.submissions.repositories import (
     CustomRunRepository,
+    SubmissionReadModelRepository,
     SubmissionRepository,
 )
 from reejudge.modules.submissions.services import (
@@ -162,6 +163,7 @@ def test_polling_and_history_respect_show_correctness_and_staff_bypass() -> None
         max_memory_kb=4096,
         details_json={"subtask_results": [{"subtask_id": 1, "score": 100.0}]},
     )
+    SubmissionReadModelRepository().backfill_for_course(problem.course_id)
 
     poll_service = StatusPollingService(broker=FakeStatusBroker())
     learner_view = poll_service.get_submission_status(sub_id, actor_user_id=50, is_staff=False)
