@@ -16,8 +16,41 @@ __all__ = [
     "GradingTestCasePlanResponseSerializer",
     "GradingTestGroupPlanResponseSerializer",
     "ProblemConfigResponseSerializer",
+    "ProblemDirectoryItemResponseSerializer",
+    "ProblemDirectoryListResponseSerializer",
+    "ProblemDirectorySyncResponseSerializer",
     "ProblemSummaryResponseSerializer",
 ]
+
+
+class ProblemDirectoryItemResponseSerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField()
+    title = serializers.CharField()
+    course_id = serializers.CharField()
+    chapter = serializers.CharField(allow_blank=True)
+    slug = serializers.CharField()
+    usage_key = serializers.CharField()
+    has_active_bundle = serializers.BooleanField()
+    active_bundle_id = serializers.IntegerField(allow_null=True)
+    mode = serializers.CharField()
+    grading_type = serializers.CharField()
+    scoring_style = serializers.CharField()
+    updated_at = serializers.DateTimeField()
+
+
+class ProblemDirectoryListResponseSerializer(serializers.Serializer):
+    page = serializers.IntegerField()
+    page_size = serializers.IntegerField()
+    total_count = serializers.IntegerField()
+    results = ProblemDirectoryItemResponseSerializer(many=True)
+
+
+class ProblemDirectorySyncResponseSerializer(serializers.Serializer):
+    course_id = serializers.CharField()
+    synced_count = serializers.IntegerField()
+    created_count = serializers.IntegerField()
+    updated_count = serializers.IntegerField()
+    total_problems = serializers.IntegerField()
 
 
 class CourseHtmlBlockOptionResponseSerializer(serializers.Serializer):
@@ -55,6 +88,8 @@ class ProblemSummaryResponseSerializer(serializers.Serializer):
     usage_key = serializers.CharField()
     course_id = serializers.CharField()
     slug = serializers.CharField()
+    title = serializers.CharField(allow_blank=True)
+    chapter = serializers.CharField(allow_blank=True)
     has_active_bundle = serializers.BooleanField()
     mode = serializers.CharField()
     grading_type = serializers.CharField()
@@ -74,6 +109,8 @@ class ProblemConfigResponseSerializer(serializers.Serializer):
     usage_key = serializers.CharField()
     course_id = serializers.CharField()
     slug = serializers.CharField()
+    title = serializers.CharField(allow_blank=True)
+    chapter = serializers.CharField(allow_blank=True)
     statement_usage_key = serializers.CharField(allow_null=True)
     statement_html = serializers.CharField(allow_null=True)
     statement_status = serializers.CharField()

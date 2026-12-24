@@ -66,8 +66,20 @@ class CourseHtmlBlocksQuerySerializer(serializers.Serializer):
     )
 
 
+class AdminCourseProblemsQuerySerializer(serializers.Serializer):
+    problem_id = serializers.IntegerField(required=False, min_value=1)
+    title = serializers.CharField(required=False, allow_blank=True)
+    course = serializers.CharField(required=False, allow_blank=True)
+    chapter = serializers.CharField(required=False, allow_blank=True)
+    slug = serializers.CharField(required=False, allow_blank=True)
+    page = serializers.IntegerField(required=False, default=1, min_value=1)
+    page_size = serializers.IntegerField(required=False, default=20, min_value=1, max_value=100)
+
+
 class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    chapter = serializers.CharField(max_length=255, required=False, allow_blank=True)
     statement_usage_key = serializers.CharField(
         max_length=255,
         required=False,
@@ -144,7 +156,7 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
                 kwargs[key] = dict(value)
             elif key == "due_date":
                 kwargs[key] = to_utc(value) if value is not None else None
-            elif key == "slug":
+            elif key in ("slug", "title", "chapter"):
                 kwargs[key] = value.strip()
             elif key == "statement_usage_key":
                 kwargs[key] = value.strip() if isinstance(value, str) else value

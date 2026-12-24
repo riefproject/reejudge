@@ -60,6 +60,8 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
             config.starter_code,
             config.allowed_languages,
         ),
+        title=config.title or config.slug,
+        chapter=config.chapter,
         statement_usage_key=config.statement_usage_key,
         statement_html=config.statement_html,
         statement_status=config.statement_status,

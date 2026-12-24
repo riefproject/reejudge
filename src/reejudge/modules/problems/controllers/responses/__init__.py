@@ -9,6 +9,9 @@ from reejudge.modules.problems.controllers.responses.problem_config_response imp
     GradingTestCasePlanResponseSerializer,
     GradingTestGroupPlanResponseSerializer,
     ProblemConfigResponseSerializer,
+    ProblemDirectoryItemResponseSerializer,
+    ProblemDirectoryListResponseSerializer,
+    ProblemDirectorySyncResponseSerializer,
     ProblemSummaryResponseSerializer,
 )
 
@@ -21,5 +24,8 @@ __all__ = [
     "GradingTestCasePlanResponseSerializer",
     "GradingTestGroupPlanResponseSerializer",
     "ProblemConfigResponseSerializer",
+    "ProblemDirectoryItemResponseSerializer",
+    "ProblemDirectoryListResponseSerializer",
+    "ProblemDirectorySyncResponseSerializer",
     "ProblemSummaryResponseSerializer",
 ]

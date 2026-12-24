@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+from reejudge.modules.problems.dtos.directory_dto import (
+    CourseProblemBlockDTO,
+    ProblemDirectoryFilterDTO,
+    ProblemDirectoryItemDTO,
+    ProblemDirectoryPageDTO,
+)
 from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemConfigDTO,
     UpdateProblemConfigDTO,
 )
 from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 
+_UNKNOWN_COURSE_ID = "course-v1:unknown+unknown+unknown"
+
 _UPDATABLE_FIELDS = frozenset(
     {
         "slug",
+        "title",
+        "chapter",
         "statement_usage_key",
         "mode",
         "grading_type",
@@ -37,6 +47,8 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         usage_key=instance.usage_key,
         course_id=instance.course_id,
         slug=instance.slug,
+        title=instance.title or instance.slug,
+        chapter=instance.chapter,
         statement_usage_key=instance.statement_usage_key,
         active_bundle_id=instance.active_bundle_id,
         mode=instance.mode,
@@ -76,16 +88,119 @@ class ProblemConfigRepository:
         usage_key: str,
         course_id: str,
         slug: str,
+        title: str = "",
+        chapter: str = "",
     ) -> tuple[ProblemConfigDTO, bool]:
+        resolved_title = title.strip() or slug
+        resolved_chapter = chapter.strip()
         instance, created = ProblemConfig.objects.get_or_create(
             usage_key=usage_key,
-            defaults={"course_id": course_id, "slug": slug},
+            defaults={
+                "course_id": course_id,
+                "slug": slug,
+                "title": resolved_title,
+                "chapter": resolved_chapter,
+            },
         )
+        if not created:
+            update_fields: list[str] = []
+            if (
+                course_id
+                and course_id != _UNKNOWN_COURSE_ID
+                and instance.course_id == _UNKNOWN_COURSE_ID
+            ):
+                instance.course_id = course_id
+                update_fields.append("course_id")
+            if resolved_title and not instance.title:
+                instance.title = resolved_title
+                update_fields.append("title")
+            if resolved_chapter and not instance.chapter:
+                instance.chapter = resolved_chapter
+                update_fields.append("chapter")
+            if update_fields:
+                update_fields.append("updated_at")
+                instance.save(update_fields=update_fields)
         return _to_dto(instance), created
 
     def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]:
         queryset = ProblemConfig.objects.with_active_bundle().for_course(course_id).order_by("id")
         return [_to_dto(item) for item in queryset]
+
+    def count_by_course(self, course_id: str) -> int:
+        return int(ProblemConfig.objects.for_course(course_id).count())
+
+    def search_directory(
+        self,
+        course_id: str,
+        filters: ProblemDirectoryFilterDTO,
+    ) -> ProblemDirectoryPageDTO:
+        base_qs = ProblemConfig.objects.for_course(course_id).filter_directory(
+            problem_id=filters.problem_id,
+            title=filters.title,
+            course=filters.course,
+            chapter=filters.chapter,
+            slug=filters.slug,
+        )
+        total_count = int(base_qs.count())
+        rows = base_qs.order_by("chapter", "title", "id")[
+            filters.offset : filters.offset + filters.limit
+        ]
+        items = tuple(
+            ProblemDirectoryItemDTO(
+                problem_id=row.id,
+                title=row.title or row.slug,
+                course_id=row.course_id,
+                chapter=row.chapter,
+                slug=row.slug,
+                usage_key=row.usage_key,
+                has_active_bundle=row.active_bundle_id is not None,
+                active_bundle_id=row.active_bundle_id,
+                mode=row.mode,
+                grading_type=row.grading_type,
+                scoring_style=row.scoring_style,
+                updated_at=row.updated_at,
+            )
+            for row in rows
+        )
+        return ProblemDirectoryPageDTO(total_count=total_count, results=items)
+
+    def upsert_directory_metadata(
+        self,
+        block: CourseProblemBlockDTO,
+    ) -> tuple[ProblemConfigDTO, bool, bool]:
+        resolved_slug = block.slug.strip() or "problem"
+        resolved_title = block.title.strip() or resolved_slug
+        resolved_chapter = block.chapter.strip()
+        instance, created = ProblemConfig.objects.get_or_create(
+            usage_key=block.usage_key,
+            defaults={
+                "course_id": block.course_id,
+                "slug": resolved_slug,
+                "title": resolved_title,
+                "chapter": resolved_chapter,
+            },
+        )
+        updated = False
+        if not created:
+            update_fields: list[str] = []
+            if (
+                block.course_id
+                and block.course_id != _UNKNOWN_COURSE_ID
+                and instance.course_id != block.course_id
+            ):
+                instance.course_id = block.course_id
+                update_fields.append("course_id")
+            if resolved_title and instance.title != resolved_title:
+                instance.title = resolved_title
+                update_fields.append("title")
+            if resolved_chapter != instance.chapter:
+                instance.chapter = resolved_chapter
+                update_fields.append("chapter")
+            if update_fields:
+                update_fields.append("updated_at")
+                instance.save(update_fields=update_fields)
+                updated = True
+        return _to_dto(instance), created, updated
 
     def get_by_course_and_statement_usage_key(
         self,

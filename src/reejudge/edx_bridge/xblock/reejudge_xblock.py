@@ -21,6 +21,7 @@ from reejudge.core.errors.exceptions import (
     PermissionDeniedError,
     ReejudgeError,
 )
+from reejudge.edx_bridge.problem_directory_store import OpenEdxProblemDirectoryStore
 from reejudge.edx_bridge.xblock.fields import SafeScoreField
 from reejudge.modules.problems.services.problem_config_service import ProblemConfigService
 from reejudge.modules.submissions.dtos.submission_dto import SubmitCodeInputDTO
@@ -224,10 +225,20 @@ class ReejudgeXBlock(
 
     def _resolve_or_register_problem_id(self, usage_key: str, course_id: str) -> int | None:
         problem_service = self._get_problem_service()
+        meta = OpenEdxProblemDirectoryStore().get_problem_block_metadata(usage_key)
+        resolved_course = meta.course_id if meta is not None and meta.course_id else course_id
+        resolved_title = (
+            str(self.display_name or "").strip()
+            or (meta.title if meta is not None else "")
+            or str(self.problem_slug or "problem")
+        )
+        resolved_chapter = meta.chapter if meta is not None else ""
         dto = problem_service.ensure_problem_for_usage_key(
             usage_key=usage_key,
-            course_id=course_id,
+            course_id=resolved_course,
             slug=str(self.problem_slug or "problem"),
+            title=resolved_title,
+            chapter=resolved_chapter,
         )
         return dto.id
 

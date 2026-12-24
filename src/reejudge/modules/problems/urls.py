@@ -4,6 +4,8 @@ from django.urls import path
 
 from reejudge.modules.problems.controllers import (
     AdminCourseHtmlBlocksController,
+    AdminCourseProblemsController,
+    AdminCourseProblemsSyncController,
     AdminProblemAutoPopulateController,
     AdminProblemConfigController,
     ProblemByUsageKeyController,
@@ -14,6 +16,16 @@ urlpatterns = [
         "problems/by-usage-key/",
         ProblemByUsageKeyController.as_view(),
         name="reejudge-problem-by-usage-key",
+    ),
+    path(
+        "admin/courses/<str:course_id>/problems/",
+        AdminCourseProblemsController.as_view(),
+        name="reejudge-admin-course-problems",
+    ),
+    path(
+        "admin/courses/<str:course_id>/problems/sync/",
+        AdminCourseProblemsSyncController.as_view(),
+        name="reejudge-admin-course-problems-sync",
     ),
     path(
         "admin/courses/<str:course_id>/html-blocks/",

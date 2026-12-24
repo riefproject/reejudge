@@ -29,6 +29,7 @@ from reejudge.modules.problems.helpers.statement_helper import (
     resolve_statement_state,
 )
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
+from reejudge.modules.problems.interfaces.directory_port import ProblemMetadataSyncPort
 from reejudge.modules.problems.interfaces.manifest_port import ProblemBundleManifestPort
 from reejudge.modules.problems.interfaces.statement_port import StatementStorePort
 from reejudge.modules.problems.repositories.problem_config_repository import (
@@ -60,12 +61,14 @@ class ProblemConfigService:
         repository: ProblemConfigRepositoryPort | None = None,
         manifest_port: ProblemBundleManifestPort | None = None,
         statement_store: StatementStorePort | None = None,
+        metadata_sync: ProblemMetadataSyncPort | None = None,
     ) -> None:
         self._repository: ProblemConfigRepositoryPort = (
             repository if repository is not None else ProblemConfigRepository()
         )
         self._manifest_port = manifest_port
         self._statement_store = statement_store
+        self._metadata_sync = metadata_sync
 
     def _attach_statement(self, config: ProblemConfigDTO) -> ProblemConfigDTO:
         resolved = (
@@ -203,6 +206,20 @@ class ProblemConfigService:
                     actor_user_id=actor_user_id,
                 )
 
+        if self._metadata_sync is not None and (
+            updated.slug != current.slug
+            or updated.title != current.title
+            or updated.chapter != current.chapter
+            or updated.course_id != current.course_id
+        ):
+            self._metadata_sync.sync_problem_metadata(
+                updated.id,
+                course_id=updated.course_id,
+                problem_title=updated.title or updated.slug,
+                problem_slug=updated.slug,
+                chapter=updated.chapter,
+            )
+
         if self._manifest_port is not None:
             if grading_plan is not None and grading_plan.has_any():
                 active_id, applied_plan = self._manifest_port.apply_grading_plan(
@@ -275,11 +292,15 @@ class ProblemConfigService:
         usage_key: str,
         course_id: str,
         slug: str,
+        title: str = "",
+        chapter: str = "",
     ) -> ProblemConfigDTO:
         config, _ = self._repository.get_or_create_for_usage_key(
             usage_key=usage_key.strip(),
             course_id=course_id.strip(),
             slug=slug.strip() or "problem",
+            title=title.strip(),
+            chapter=chapter.strip(),
         )
         return config
 

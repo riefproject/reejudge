@@ -22,7 +22,9 @@ def default_allowed_languages() -> list[str]:
 class ProblemConfig(models.Model):
     usage_key = models.CharField(max_length=255, unique=True)
     course_id = models.CharField(max_length=255, db_index=True)
-    slug = models.CharField(max_length=128)
+    slug = models.CharField(max_length=128, db_index=True)
+    title = models.CharField(max_length=255, default="", blank=True, db_index=True)
+    chapter = models.CharField(max_length=255, default="", blank=True, db_index=True)
     statement_usage_key = models.CharField(max_length=255, null=True, blank=True)
     active_bundle = models.ForeignKey(
         "reejudge.TestcaseBundle",

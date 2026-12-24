@@ -3,6 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
+from reejudge.modules.problems.dtos.directory_dto import (
+    CourseProblemBlockDTO,
+    ProblemDirectoryFilterDTO,
+    ProblemDirectoryPageDTO,
+)
 from reejudge.modules.problems.dtos.problem_config_dto import (
     ProblemConfigDTO,
     UpdateProblemConfigDTO,
@@ -24,9 +29,24 @@ class ProblemConfigRepositoryPort(Protocol):
         usage_key: str,
         course_id: str,
         slug: str,
+        title: str = "",
+        chapter: str = "",
     ) -> tuple[ProblemConfigDTO, bool]: ...
 
     def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]: ...
+
+    def count_by_course(self, course_id: str) -> int: ...
+
+    def search_directory(
+        self,
+        course_id: str,
+        filters: ProblemDirectoryFilterDTO,
+    ) -> ProblemDirectoryPageDTO: ...
+
+    def upsert_directory_metadata(
+        self,
+        block: CourseProblemBlockDTO,
+    ) -> tuple[ProblemConfigDTO, bool, bool]: ...
 
     def get_by_course_and_statement_usage_key(
         self,

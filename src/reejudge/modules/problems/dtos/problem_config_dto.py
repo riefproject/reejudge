@@ -71,6 +71,8 @@ class ProblemConfigDTO:
     updated_at: datetime
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    title: str = ""
+    chapter: str = ""
     statement_usage_key: str | None = None
     statement_html: str | None = None
     statement_status: str = StatementLinkStatus.UNLINKED.value
@@ -95,6 +97,8 @@ class ProblemSummaryDTO:
     due_date: datetime | None
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
+    title: str = ""
+    chapter: str = ""
     statement_usage_key: str | None = None
     statement_html: str | None = None
     statement_status: str = StatementLinkStatus.UNLINKED.value
@@ -107,6 +111,8 @@ class ProblemSummaryDTO:
 @dataclass(frozen=True, slots=True)
 class UpdateProblemConfigDTO:
     slug: MaybeUnset[str] = UNSET
+    title: MaybeUnset[str] = UNSET
+    chapter: MaybeUnset[str] = UNSET
     statement_usage_key: MaybeUnset[str | None] = UNSET
     restore_statement_visibility: MaybeUnset[bool] = UNSET
     mode: MaybeUnset[str] = UNSET
