@@ -83,6 +83,9 @@ pub async fn execute_custom_run(
 
     let exec_box = sandbox_factory.create_box(slot_index)?;
     exec_box.write_file(&profile.executable_filename, &compiled.executable_bytes)?;
+    for (name, bytes) in &compiled.extra_artifacts {
+        exec_box.write_file(name, bytes)?;
+    }
     exec_box.set_executable_readonly(&profile.executable_filename)?;
     exec_box.write_file(STDIN_FILENAME, req.custom_input.as_bytes())?;
 

@@ -97,15 +97,26 @@ impl BatchEngine {
             req,
         )
         .await?;
-        let exec_box = self.prepare_execute_box(slot_index, profile, &compiled.executable_bytes)?;
+        let exec_box = self.prepare_execute_box(
+            slot_index,
+            profile,
+            &compiled.executable_bytes,
+            &compiled.extra_artifacts,
+        )?;
         let run_spec = build_execute_spec(profile, &req.limits);
+
+        let mut keep_names: Vec<&str> = Vec::with_capacity(1 + compiled.extra_artifacts.len());
+        keep_names.push(&profile.executable_filename);
+        for (name, _) in &compiled.extra_artifacts {
+            keep_names.push(name.as_str());
+        }
 
         let eval_ctx = EvaluationContext {
             exec_box: exec_box.as_ref(),
             checker: &checker,
             run_spec: &run_spec,
             executable_filename: &profile.executable_filename,
-            keep_filenames: &[&profile.executable_filename],
+            keep_filenames: &keep_names,
             bundle_dir: &req.bundle_dir,
         };
 
@@ -257,9 +268,13 @@ impl BatchEngine {
         slot_index: u32,
         profile: &LanguageProfile,
         executable_bytes: &[u8],
+        extra_artifacts: &[(String, Vec<u8>)],
     ) -> Result<Box<dyn Sandbox>, WorkerError> {
         let exec_box = self.sandbox_factory.create_box(slot_index)?;
         exec_box.write_file(&profile.executable_filename, executable_bytes)?;
+        for (name, bytes) in extra_artifacts {
+            exec_box.write_file(name, bytes)?;
+        }
         exec_box.set_executable_readonly(&profile.executable_filename)?;
         Ok(exec_box)
     }

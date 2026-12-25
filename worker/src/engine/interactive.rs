@@ -57,7 +57,16 @@ pub async fn grade_interactive(
     let comm_slot = contestant_slot.saturating_add(1);
     let contestant_box = sandbox_factory.create_box(contestant_slot)?;
     contestant_box.write_file(&profile.executable_filename, &compiled.executable_bytes)?;
+    for (name, bytes) in &compiled.extra_artifacts {
+        contestant_box.write_file(name, bytes)?;
+    }
     contestant_box.set_executable_readonly(&profile.executable_filename)?;
+
+    let mut contestant_keep: Vec<&str> = Vec::with_capacity(1 + compiled.extra_artifacts.len());
+    contestant_keep.push(&profile.executable_filename);
+    for (name, _) in &compiled.extra_artifacts {
+        contestant_keep.push(name.as_str());
+    }
 
     let comm_box = sandbox_factory.create_box(comm_slot)?;
     comm_box.write_file(&comm.profile.executable_filename, &comm.executable_bytes)?;
@@ -74,7 +83,7 @@ pub async fn grade_interactive(
         let group_res = evaluate_interactive_group(
             &*contestant_box,
             &c_spec,
-            &profile.executable_filename,
+            &contestant_keep,
             &*comm_box,
             &comm_spec,
             &comm.profile.executable_filename,
@@ -147,7 +156,7 @@ async fn prepare_communicator<'a>(
 async fn evaluate_interactive_group(
     contestant_box: &dyn Sandbox,
     c_spec: &SandboxRunSpec,
-    c_exec: &str,
+    c_keep: &[&str],
     comm_box: &dyn Sandbox,
     comm_spec: &SandboxRunSpec,
     comm_exec: &str,
@@ -165,7 +174,7 @@ async fn evaluate_interactive_group(
         let case_res = evaluate_interactive_case(
             contestant_box,
             c_spec,
-            c_exec,
+            c_keep,
             comm_box,
             comm_spec,
             comm_exec,
@@ -187,7 +196,7 @@ async fn evaluate_interactive_group(
 async fn evaluate_interactive_case(
     contestant_box: &dyn Sandbox,
     c_spec: &SandboxRunSpec,
-    c_exec: &str,
+    c_keep: &[&str],
     comm_box: &dyn Sandbox,
     comm_spec: &SandboxRunSpec,
     comm_exec: &str,
@@ -195,7 +204,7 @@ async fn evaluate_interactive_case(
     tc: &ManifestTestCase,
     metrics: &mut RunMetrics,
 ) -> Result<TestCaseResult, WorkerError> {
-    contestant_box.remove_all_files_except(&[c_exec])?;
+    contestant_box.remove_all_files_except(c_keep)?;
     comm_box.remove_all_files_except(&[comm_exec])?;
 
     let input_bytes = fs::read(bundle_dir.join(&tc.input))?;

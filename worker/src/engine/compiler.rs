@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -22,6 +23,7 @@ const FALLBACK_GOCACHE_DIR: &str = "/tmp/gocache";
 pub struct CompileOutcome {
     pub succeeded: bool,
     pub executable_bytes: Vec<u8>,
+    pub extra_artifacts: Vec<(String, Vec<u8>)>,
     pub compilation_output: String,
     pub compile_ms: u64,
     pub pch_used: bool,
@@ -96,13 +98,19 @@ impl SolutionCompiler {
         }
         compile_box.write_file(&profile.source_filename, source_code.as_bytes())?;
 
+        let primary_source = resolve_primary_source(profile, support_files);
         let extra_sources: Vec<String> = support_files
             .iter()
             .map(|(name, _)| name.clone())
-            .filter(|name| is_compilable_source_file(name, &profile.source_filename))
+            .filter(|name| is_compilable_source_file(name, primary_source))
             .collect();
-        let (spec, pch_used) =
-            self.build_compile_spec(profile, &extra_sources, limits, mount_helper_include);
+        let (spec, pch_used) = self.build_compile_spec(
+            profile,
+            primary_source,
+            &extra_sources,
+            limits,
+            mount_helper_include,
+        );
         let started = Instant::now();
         let out = compile_box.run(&spec).await?;
         let compile_ms = started.elapsed().as_millis() as u64;
@@ -112,6 +120,7 @@ impl SolutionCompiler {
             return Ok(CompileOutcome {
                 succeeded: false,
                 executable_bytes: Vec::new(),
+                extra_artifacts: Vec::new(),
                 compilation_output,
                 compile_ms,
                 pch_used,
@@ -119,9 +128,11 @@ impl SolutionCompiler {
         }
 
         let executable_bytes = compile_box.read_file(&profile.executable_filename)?;
+        let extra_artifacts = collect_extra_artifacts(compile_box.work_dir(), profile)?;
         Ok(CompileOutcome {
             succeeded: true,
             executable_bytes,
+            extra_artifacts,
             compilation_output,
             compile_ms,
             pch_used,
@@ -131,6 +142,7 @@ impl SolutionCompiler {
     fn build_compile_spec(
         &self,
         profile: &LanguageProfile,
+        primary_source: &str,
         extra_sources: &[String],
         limits: &JobLimits,
         mount_helper_include: bool,
@@ -153,7 +165,7 @@ impl SolutionCompiler {
 
         command.extend(expand_placeholders(
             &profile.compile_args,
-            &profile.source_filename,
+            primary_source,
             &profile.executable_filename,
         ));
         command.extend(extra_sources.iter().cloned());
@@ -263,6 +275,45 @@ fn resolve_helper_include_mount(profile: &LanguageProfile) -> Option<SandboxMoun
         sandbox_path: dir,
         read_only: true,
     })
+}
+
+fn resolve_primary_source<'a>(
+    profile: &'a LanguageProfile,
+    support_files: &'a [(String, Vec<u8>)],
+) -> &'a str {
+    if profile.source_filename == "main.rs" {
+        if let Some((name, _)) = support_files.iter().find(|(n, _)| n == "grader.rs") {
+            return name.as_str();
+        }
+    }
+    &profile.source_filename
+}
+
+fn collect_extra_artifacts(
+    work_dir: &Path,
+    profile: &LanguageProfile,
+) -> Result<Vec<(String, Vec<u8>)>, WorkerError> {
+    if !profile.executable_filename.ends_with(".class") {
+        return Ok(Vec::new());
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(work_dir)? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            continue;
+        };
+        if name.ends_with(".class") && name != profile.executable_filename {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    let mut artifacts = Vec::with_capacity(names.len());
+    for name in names {
+        let bytes = fs::read(work_dir.join(&name))?;
+        artifacts.push((name, bytes));
+    }
+    Ok(artifacts)
 }
 
 fn is_compilable_source_file(filename: &str, primary_source: &str) -> bool {

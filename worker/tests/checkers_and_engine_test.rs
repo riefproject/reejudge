@@ -17,8 +17,7 @@ use reejudge_worker::sandbox::fake::FakeSandboxFactory;
 use reejudge_worker::sandbox::DEFAULT_OUTPUT_TRUNCATE_BYTES;
 use tempfile::TempDir;
 
-fn test_languages() -> Arc<LanguagesConfig> {
-    let raw = r#"
+const BASE_TEST_LANGUAGES_TOML: &str = r#"
 [languages.C]
 source_filename = "main.c"
 executable_filename = "main"
@@ -49,7 +48,16 @@ max_processes = 4
 compile_processes = 8
 pch_enabled = false
 "#;
-    Arc::new(LanguagesConfig::from_toml_str(raw).expect("valid test languages"))
+
+fn test_languages() -> Arc<LanguagesConfig> {
+    Arc::new(
+        LanguagesConfig::from_toml_str(BASE_TEST_LANGUAGES_TOML).expect("valid test languages"),
+    )
+}
+
+fn test_languages_with_extra(extra: &str) -> Arc<LanguagesConfig> {
+    let combined = format!("{BASE_TEST_LANGUAGES_TOML}\n{extra}");
+    Arc::new(LanguagesConfig::from_toml_str(&combined).expect("valid extended test languages"))
 }
 
 fn default_limits() -> JobLimits {
@@ -505,4 +513,186 @@ async fn functional_engine_grades_python_grader_and_custom_run() {
         .expect("functional custom run");
     assert_eq!(crun.verdict, Verdict::Ok);
     assert_eq!(crun.result.stdout_text.trim(), "42");
+}
+
+#[tokio::test]
+async fn functional_engine_grades_rust_grader_as_crate_root() {
+    let raw = r#"
+[languages.RUST]
+source_filename = "main.rs"
+executable_filename = "main"
+compiler = "rustc"
+compile_args = ["-O", "-o", "{output}", "{source}"]
+run_command = ["./{executable}"]
+max_processes = 1
+compile_processes = 16
+pch_enabled = false
+"#;
+    let langs = test_languages_with_extra(raw);
+
+    let work_tmp = TempDir::new().expect("temp dir");
+    let bundle_dir = work_tmp.path().join("bundle");
+    let grader_dir = bundle_dir.join("grader").join("rust");
+    fs::create_dir_all(&grader_dir).expect("mkdir");
+    fs::write(
+        grader_dir.join("grader.rs"),
+        br#"#[path = "main.rs"]
+mod solution;
+use std::io::Read;
+fn main() {
+    let mut s = String::new();
+    std::io::stdin().read_to_string(&mut s).unwrap();
+    let nums: Vec<i64> = s.split_whitespace().map(|x| x.parse().unwrap()).collect();
+    println!("{}", solution::add_two(nums[0], nums[1]));
+}
+"#,
+    )
+    .expect("grader.rs");
+    fs::write(bundle_dir.join("r_1.in"), b"10 25\n").expect("in");
+    fs::write(bundle_dir.join("r_1.out"), b"35\n").expect("out");
+
+    let mut graders = HashMap::new();
+    graders.insert(
+        LanguageCode::Rust,
+        vec!["grader/rust/grader.rs".to_string()],
+    );
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Functional,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "r_1.in".into(),
+                output: "r_1.out".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+        communicator: None,
+        graders,
+    };
+
+    let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));
+    let engine = BatchEngine::new(factory, langs, PathBuf::from("/nonexistent-pch"));
+
+    let req = GradeRequest {
+        language: LanguageCode::Rust,
+        source_code: "pub fn add_two(a: i64, b: i64) -> i64 { a + b }\n".into(),
+        limits: default_limits(),
+        scoring: JobScoring {
+            style: ScoringStyle::Icpc,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir,
+        manifest,
+    };
+
+    let out = engine
+        .grade_functional(0, &req)
+        .await
+        .expect("rust functional grade");
+    assert_eq!(out.verdict, Verdict::Ac);
+    assert_eq!(out.raw_score, 100.0);
+}
+
+#[tokio::test]
+async fn functional_engine_preserves_extra_java_class_artifacts_and_runs_grader() {
+    let work_tmp = TempDir::new().expect("temp dir");
+    let fake_javac = work_tmp.path().join("fake_javac.sh");
+    let fake_java = work_tmp.path().join("fake_java.sh");
+    fs::write(
+        &fake_javac,
+        b"#!/bin/sh\nset -e\ncp Main.java Main.class\ncp Grader.java Grader.class\n",
+    )
+    .expect("fake_javac");
+    fs::write(
+        &fake_java,
+        b"#!/bin/sh\nset -e\nentry=\"$2\"\ntest \"$entry\" = \"Grader\"\ntest -f Main.class\ntest -f Grader.class\ncat Grader.class\n",
+    )
+    .expect("fake_java");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&fake_javac, fs::Permissions::from_mode(0o755)).expect("chmod");
+        fs::set_permissions(&fake_java, fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    let raw = format!(
+        r#"
+[languages.JAVA21]
+source_filename = "Main.java"
+executable_filename = "Main.class"
+compiler = "{}"
+compile_args = ["-encoding", "UTF-8", "{{source}}"]
+run_command = ["{}", "-Xmx{{memory_limit_mb}}m", "Main"]
+max_processes = 16
+compile_processes = 16
+pch_enabled = false
+"#,
+        fake_javac.display(),
+        fake_java.display(),
+    );
+    let langs = test_languages_with_extra(&raw);
+
+    let bundle_dir = work_tmp.path().join("bundle");
+    let grader_dir = bundle_dir.join("grader").join("java21");
+    fs::create_dir_all(&grader_dir).expect("mkdir");
+    fs::write(grader_dir.join("Grader.java"), b"OK_FROM_GRADER\n").expect("Grader.java");
+    fs::write(bundle_dir.join("j_1.in"), b"1 2\n").expect("in");
+    fs::write(bundle_dir.join("j_1.out"), b"OK_FROM_GRADER\n").expect("out");
+
+    let mut graders = HashMap::new();
+    graders.insert(
+        LanguageCode::Java21,
+        vec!["grader/java21/Grader.java".to_string()],
+    );
+
+    let manifest = BundleManifest {
+        schema_version: 1,
+        mode: ManifestMode::Functional,
+        subtasks: vec![],
+        test_groups: vec![ManifestTestGroup {
+            id: -1,
+            test_cases: vec![ManifestTestCase {
+                case_index: 1,
+                input: "j_1.in".into(),
+                output: "j_1.out".into(),
+                subtask_ids: vec![-1],
+            }],
+        }],
+        custom_scorer: None,
+        communicator: None,
+        graders,
+    };
+
+    let factory = Arc::new(FakeSandboxFactory::new(work_tmp.path().join("boxes"), 0));
+    let engine = BatchEngine::new(factory, langs, PathBuf::from("/nonexistent-pch"));
+
+    let req = GradeRequest {
+        language: LanguageCode::Java21,
+        source_code: "public class Main {}".into(),
+        limits: default_limits(),
+        scoring: JobScoring {
+            style: ScoringStyle::Icpc,
+            max_score: 100.0,
+            checker_type: CheckerType::Diff,
+            float_epsilon: None,
+            checker_language: None,
+        },
+        bundle_dir,
+        manifest,
+    };
+
+    let out = engine
+        .grade_functional(0, &req)
+        .await
+        .expect("java functional grade");
+    assert_eq!(out.verdict, Verdict::Ac);
+    assert_eq!(out.raw_score, 100.0);
 }

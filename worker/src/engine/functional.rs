@@ -43,29 +43,48 @@ pub fn load_grader_support_files(
 fn resolve_functional_runtime_profile(
     profile: &LanguageProfile,
     support_files: &[(String, Vec<u8>)],
+    extra_artifacts: &[(String, Vec<u8>)],
 ) -> (LanguageProfile, Vec<String>) {
+    let mut runtime = profile.clone();
+    if profile.source_filename == "main.py" && support_files.iter().any(|(n, _)| n == "grader.py") {
+        runtime.executable_filename = "grader.py".to_string();
+    } else if profile.source_filename == "main.js"
+        && support_files.iter().any(|(n, _)| n == "grader.js")
+    {
+        runtime.executable_filename = "grader.js".to_string();
+    } else if profile.source_filename == "Main.java"
+        && support_files.iter().any(|(n, _)| n == "Grader.java")
+    {
+        if let Some(last) = runtime.run_command.last_mut() {
+            if last == "Main" {
+                *last = "Grader".to_string();
+            }
+        }
+    }
+
+    let mut keep_names = Vec::new();
     if matches!(
         profile.source_filename.as_str(),
         "main.py" | "main.js" | "Main.java"
     ) {
-        let mut runtime = profile.clone();
-        if profile.source_filename == "main.py"
-            && support_files.iter().any(|(n, _)| n == "grader.py")
-        {
-            runtime.executable_filename = "grader.py".to_string();
-        } else if profile.source_filename == "main.js"
-            && support_files.iter().any(|(n, _)| n == "grader.js")
-        {
-            runtime.executable_filename = "grader.js".to_string();
+        for (name, _) in support_files {
+            if !keep_names.contains(name) {
+                keep_names.push(name.clone());
+            }
         }
-        let keep_names: Vec<String> = support_files
-            .iter()
-            .map(|(n, _)| n.clone())
-            .chain(std::iter::once(profile.executable_filename.clone()))
-            .collect();
-        return (runtime, keep_names);
     }
-    (profile.clone(), vec![profile.executable_filename.clone()])
+    for (name, _) in extra_artifacts {
+        if !keep_names.contains(name) {
+            keep_names.push(name.clone());
+        }
+    }
+    if !keep_names.contains(&profile.executable_filename) {
+        keep_names.push(profile.executable_filename.clone());
+    }
+    if !keep_names.contains(&runtime.executable_filename) {
+        keep_names.push(runtime.executable_filename.clone());
+    }
+    (runtime, keep_names)
 }
 
 fn prepare_functional_exec_box(
@@ -74,6 +93,7 @@ fn prepare_functional_exec_box(
     artifact_filename: &str,
     entry_filename: &str,
     executable_bytes: &[u8],
+    extra_artifacts: &[(String, Vec<u8>)],
     support_files: &[(String, Vec<u8>)],
 ) -> Result<Box<dyn Sandbox>, WorkerError> {
     let exec_box = sandbox_factory.create_box(slot_index)?;
@@ -81,6 +101,9 @@ fn prepare_functional_exec_box(
         exec_box.write_file(name, bytes)?;
     }
     exec_box.write_file(artifact_filename, executable_bytes)?;
+    for (name, bytes) in extra_artifacts {
+        exec_box.write_file(name, bytes)?;
+    }
     exec_box.set_executable_readonly(entry_filename)?;
     Ok(exec_box)
 }
@@ -109,13 +132,15 @@ pub async fn grade_functional(
     }
 
     let checker = prepare_checker(sandbox_factory, compiler, languages, slot_index, req).await?;
-    let (runtime_profile, keep_names) = resolve_functional_runtime_profile(profile, &support_files);
+    let (runtime_profile, keep_names) =
+        resolve_functional_runtime_profile(profile, &support_files, &compiled.extra_artifacts);
     let exec_box = prepare_functional_exec_box(
         sandbox_factory,
         slot_index,
         &profile.executable_filename,
         &runtime_profile.executable_filename,
         &compiled.executable_bytes,
+        &compiled.extra_artifacts,
         &support_files,
     )?;
     let run_spec = build_execute_spec(&runtime_profile, &req.limits);
@@ -195,13 +220,15 @@ pub async fn run_functional_custom(
         });
     }
 
-    let (runtime_profile, _) = resolve_functional_runtime_profile(profile, &support_files);
+    let (runtime_profile, _) =
+        resolve_functional_runtime_profile(profile, &support_files, &compiled.extra_artifacts);
     let exec_box = prepare_functional_exec_box(
         sandbox_factory,
         slot_index,
         &profile.executable_filename,
         &runtime_profile.executable_filename,
         &compiled.executable_bytes,
+        &compiled.extra_artifacts,
         &support_files,
     )?;
     exec_box.write_file(STDIN_FILENAME, req.custom_input.as_bytes())?;
