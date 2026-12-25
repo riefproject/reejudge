@@ -69,6 +69,7 @@ class ProblemConfigDTO:
     reject_late_submissions: bool
     created_at: datetime
     updated_at: datetime
+    is_setup_completed: bool = False
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
@@ -100,6 +101,7 @@ class ProblemSummaryDTO:
     allow_custom_run: bool
     max_score: float
     due_date: datetime | None
+    is_setup_completed: bool = False
     starter_code: dict[str, str] = field(default_factory=dict)
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
@@ -140,6 +142,7 @@ class UpdateProblemConfigDTO:
     show_correctness: MaybeUnset[str] = UNSET
     due_date: MaybeUnset[datetime | None] = UNSET
     reject_late_submissions: MaybeUnset[bool] = UNSET
+    is_setup_completed: MaybeUnset[bool] = UNSET
     grading_edit_scope: str = GradingEditScope.AUTO.value
     grading_plan: UpdateGradingPlanDTO | None = None
 

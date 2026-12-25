@@ -8,7 +8,10 @@ from rest_framework import serializers
 from reejudge.core.errors.exceptions import InvalidPayloadError
 from reejudge.modules.bundles.dtos import (
     CopyFromProblemInputDTO,
+    DeleteBankBundleFileInputDTO,
     DeleteBundleFileInputDTO,
+    UploadBankBundleFileInputDTO,
+    UploadBankBundleInputDTO,
     UploadBundleFileInputDTO,
     UploadBundleInputDTO,
 )
@@ -84,6 +87,24 @@ class UploadBundleRequestSerializer(serializers.Serializer):
             merge_scope=merge_scope or None,
         )
 
+    def to_bank_input_dto(
+        self,
+        *,
+        bank_problem_id: int,
+        uploaded_by_user_id: int,
+    ) -> UploadBankBundleInputDTO:
+        uploaded: UploadedFile = self.validated_data["file"]
+        archive_bytes = uploaded.read()
+        raw_scope = self.validated_data.get("merge_scope")
+        merge_scope = str(raw_scope).strip() if isinstance(raw_scope, str) else ""
+        return UploadBankBundleInputDTO(
+            bank_problem_id=bank_problem_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            archive_bytes=archive_bytes,
+            subtask_points=self._parse_subtask_points(),
+            merge_scope=merge_scope or None,
+        )
+
 
 class UploadBundleFileRequestSerializer(serializers.Serializer):
     file = serializers.FileField(
@@ -109,6 +130,23 @@ class UploadBundleFileRequestSerializer(serializers.Serializer):
         raw_path = str(self.validated_data.get("path") or "").strip()
         return UploadBundleFileInputDTO(
             problem_id=problem_id,
+            bundle_id=bundle_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            path=raw_path or uploaded.name,
+            file_bytes=uploaded.read(),
+        )
+
+    def to_bank_input_dto(
+        self,
+        *,
+        bank_problem_id: int,
+        bundle_id: int | None,
+        uploaded_by_user_id: int,
+    ) -> UploadBankBundleFileInputDTO:
+        uploaded: UploadedFile = self.validated_data["file"]
+        raw_path = str(self.validated_data.get("path") or "").strip()
+        return UploadBankBundleFileInputDTO(
+            bank_problem_id=bank_problem_id,
             bundle_id=bundle_id,
             uploaded_by_user_id=uploaded_by_user_id,
             path=raw_path or uploaded.name,
@@ -153,6 +191,21 @@ class DeleteBundleFileQuerySerializer(serializers.Serializer):
     ) -> DeleteBundleFileInputDTO:
         return DeleteBundleFileInputDTO(
             problem_id=problem_id,
+            bundle_id=bundle_id,
+            uploaded_by_user_id=uploaded_by_user_id,
+            path=self.validated_data.get("path"),
+            scope=self.validated_data.get("scope"),
+        )
+
+    def to_bank_input_dto(
+        self,
+        *,
+        bank_problem_id: int,
+        bundle_id: int,
+        uploaded_by_user_id: int,
+    ) -> DeleteBankBundleFileInputDTO:
+        return DeleteBankBundleFileInputDTO(
+            bank_problem_id=bank_problem_id,
             bundle_id=bundle_id,
             uploaded_by_user_id=uploaded_by_user_id,
             path=self.validated_data.get("path"),

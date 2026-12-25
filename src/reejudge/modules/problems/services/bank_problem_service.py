@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from django.conf import settings
 from django.db import transaction
 
 from reejudge.core.constants import DEFAULT_MAX_SOURCE_BYTES
-from reejudge.core.enums import BankProblemVisibility
+from reejudge.core.enums import BankProblemVisibility, CheckerType
 from reejudge.core.errors.exceptions import (
     ConflictError,
     InvalidPayloadError,
@@ -25,8 +26,13 @@ from reejudge.modules.problems.dtos.bank_problem_dto import (
     BankProblemPageDTO,
     CreateBankProblemDTO,
     UpdateBankProblemDTO,
+    UpdateGradingSpecDTO,
 )
-from reejudge.modules.problems.dtos.problem_config_dto import ProblemConfigDTO
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    AutoPopulatePlanDTO,
+    ProblemConfigDTO,
+    ProblemGradingPlanDTO,
+)
 from reejudge.modules.problems.helpers.config_validation_helper import (
     validate_grading_spec_values,
 )
@@ -38,6 +44,7 @@ from reejudge.modules.problems.helpers.statement_render_helper import (
     rewrite_statement_asset_urls,
 )
 from reejudge.modules.problems.interfaces.deadline_interface import ProblemConfigRepositoryPort
+from reejudge.modules.problems.interfaces.manifest_port import ProblemBundleManifestPort
 from reejudge.modules.problems.repositories.bank_problem_asset_repository import (
     BankProblemAssetRepository,
 )
@@ -54,6 +61,27 @@ def _is_global_staff(user: UserLike) -> bool:
     return bool(user.is_staff or user.is_superuser)
 
 
+def _attach_bank_grading_plan(
+    bank: BankProblemDTO,
+    plan: ProblemGradingPlanDTO,
+    *,
+    active_bundle_id: int | None = None,
+) -> BankProblemDTO:
+    next_spec = (
+        replace(bank.default_grading_spec, active_bundle_id=active_bundle_id)
+        if active_bundle_id is not None
+        else bank.default_grading_spec
+    )
+    return replace(
+        bank,
+        default_grading_spec=next_spec,
+        test_data=plan.test_data,
+        subtask_points=plan.subtask_points,
+        custom_scorer_file=plan.custom_scorer_file,
+        communicator_file=plan.communicator_file,
+    )
+
+
 class BankProblemService:
     def __init__(
         self,
@@ -62,6 +90,7 @@ class BankProblemService:
         asset_repo: BankProblemAssetRepository | None = None,
         problem_repo: ProblemConfigRepositoryPort | None = None,
         access_port: CourseAccessPort | None = None,
+        manifest_port: ProblemBundleManifestPort | None = None,
     ) -> None:
         self._bank_repo = bank_repo if bank_repo is not None else BankProblemRepository()
         self._spec_repo = spec_repo if spec_repo is not None else GradingSpecRepository()
@@ -72,6 +101,7 @@ class BankProblemService:
         self._access_port: CourseAccessPort = (
             access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
         )
+        self._manifest_port = manifest_port
 
     def _resolve_staff_courses(self, user: UserLike) -> set[str]:
         if _is_global_staff(user):
@@ -192,12 +222,18 @@ class BankProblemService:
             rendered_html=rendered_html,
         )
 
-    def get_bank_problem(self, user: UserLike, bank_problem_id: int) -> BankProblemDTO:
+    def require_readable_bank_problem(
+        self,
+        user: UserLike,
+        bank_problem_id: int,
+        *,
+        include_details: bool = False,
+    ) -> BankProblemDTO:
         bank = self._bank_repo.get_by_id(
             bank_problem_id,
             actor_user_id=int(user.id or 0),
             is_global_staff=_is_global_staff(user),
-            include_details=True,
+            include_details=include_details,
         )
         if bank is None:
             raise ResourceNotFoundError(
@@ -211,29 +247,61 @@ class BankProblemService:
             )
         return bank
 
+    def require_editable_bank_problem(
+        self,
+        user: UserLike,
+        bank_problem_id: int,
+    ) -> BankProblemDTO:
+        bank = self._bank_repo.get_by_id(
+            bank_problem_id,
+            actor_user_id=int(user.id or 0),
+            is_global_staff=_is_global_staff(user),
+            include_details=False,
+        )
+        if bank is None:
+            raise ResourceNotFoundError(
+                "Bank problem not found.",
+                details={"bank_problem_id": bank_problem_id},
+            )
+        if not self._can_edit_bank(user, bank):
+            raise PermissionDeniedError(
+                "Only the bank problem owner or global staff may edit this canonical problem. "
+                "Use Grading Override or Fork on your course unit instead.",
+                details={"bank_problem_id": bank_problem_id},
+            )
+        return bank
+
+    def get_bank_problem(self, user: UserLike, bank_problem_id: int) -> BankProblemDTO:
+        bank = self.require_readable_bank_problem(user, bank_problem_id, include_details=True)
+        if self._manifest_port is not None:
+            plan = self._manifest_port.get_grading_plan_for_spec(bank.default_grading_spec)
+            bank = _attach_bank_grading_plan(bank, plan)
+        return bank
+
+    def auto_populate_bank_grading_plan(
+        self,
+        user: UserLike,
+        bank_problem_id: int,
+        *,
+        grading_type: str | None = None,
+        scoring_style: str | None = None,
+    ) -> AutoPopulatePlanDTO:
+        bank = self.require_readable_bank_problem(user, bank_problem_id, include_details=False)
+        if self._manifest_port is None:
+            return AutoPopulatePlanDTO()
+        return self._manifest_port.auto_populate_plan_for_spec(
+            bank.default_grading_spec,
+            grading_type=grading_type,
+            scoring_style=scoring_style,
+        )
+
     def update_bank_problem(
         self,
         user: UserLike,
         bank_problem_id: int,
         dto: UpdateBankProblemDTO,
     ) -> BankProblemDTO:
-        current = self._bank_repo.get_by_id(
-            bank_problem_id,
-            actor_user_id=int(user.id or 0),
-            is_global_staff=_is_global_staff(user),
-            include_details=False,
-        )
-        if current is None:
-            raise ResourceNotFoundError(
-                "Bank problem not found.",
-                details={"bank_problem_id": bank_problem_id},
-            )
-        if not self._can_edit_bank(user, current):
-            raise PermissionDeniedError(
-                "Only the bank problem owner or global staff may edit this canonical problem. "
-                "Use Grading Override or Fork on your course unit instead.",
-                details={"bank_problem_id": bank_problem_id},
-            )
+        current = self.require_editable_bank_problem(user, bank_problem_id)
 
         updates: dict[str, object] = {}
         if is_set(dto.slug):
@@ -270,6 +338,26 @@ class BankProblemService:
             updates["statement_html"] = rendered_html
 
         spec_update = dto.default_grading_spec
+        grading_plan = dto.grading_plan
+        if grading_plan is not None and is_set(grading_plan.custom_scorer_file):
+            scorer_path = grading_plan.custom_scorer_file.strip()
+            if scorer_path:
+                if spec_update is not None and is_set(spec_update.checker_type):
+                    if spec_update.checker_type != CheckerType.CUSTOM_SCORER.value:
+                        raise InvalidPayloadError(
+                            "checker_type must be CUSTOM_SCORER when custom_scorer_file is set.",
+                            details={"field": "checker_type"},
+                        )
+                elif spec_update is not None:
+                    spec_update = replace(
+                        spec_update,
+                        checker_type=CheckerType.CUSTOM_SCORER.value,
+                    )
+                else:
+                    spec_update = UpdateGradingSpecDTO(
+                        checker_type=CheckerType.CUSTOM_SCORER.value,
+                    )
+
         if spec_update is not None and spec_update.provided_changes():
             max_source_bytes = int(
                 getattr(settings, "REEJUDGE_MAX_SOURCE_BYTES", DEFAULT_MAX_SOURCE_BYTES)
@@ -290,8 +378,6 @@ class BankProblemService:
                     spec_update.starter_code,
                     max_source_bytes=max_source_bytes,
                 )
-                from dataclasses import replace
-
                 spec_update = replace(spec_update, starter_code=normalized_starter)
             validate_grading_spec_values(
                 grading_type=spec_update.grading_type if is_set(spec_update.grading_type) else None,
@@ -331,6 +417,21 @@ class BankProblemService:
             include_details=True,
         )
         assert refreshed is not None
+        if self._manifest_port is not None:
+            if grading_plan is not None and grading_plan.has_any():
+                active_id, applied_plan = self._manifest_port.apply_grading_plan_for_spec(
+                    refreshed.default_grading_spec,
+                    grading_plan,
+                    actor_user_id=int(user.id or 0),
+                )
+                refreshed = _attach_bank_grading_plan(
+                    refreshed,
+                    applied_plan,
+                    active_bundle_id=active_id,
+                )
+            else:
+                plan = self._manifest_port.get_grading_plan_for_spec(refreshed.default_grading_spec)
+                refreshed = _attach_bank_grading_plan(refreshed, plan)
         return refreshed
 
     def delete_bank_problem(self, user: UserLike, bank_problem_id: int) -> None:

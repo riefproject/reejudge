@@ -3,6 +3,11 @@ from __future__ import annotations
 from django.urls import path
 
 from reejudge.modules.bundles.controllers import (
+    AdminBankProblemBundleFileContentController,
+    AdminBankProblemBundleFileDownloadController,
+    AdminBankProblemBundleFilesController,
+    AdminBankProblemBundleUploadController,
+    AdminBankProblemFilesController,
     AdminBundleFileContentController,
     AdminBundleFileDownloadController,
     AdminBundleFilesController,
@@ -13,6 +18,31 @@ from reejudge.modules.bundles.controllers import (
 )
 
 urlpatterns = [
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/bundles/",
+        AdminBankProblemBundleUploadController.as_view(),
+        name="reejudge-admin-bank-problem-bundles",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/files/",
+        AdminBankProblemFilesController.as_view(),
+        name="reejudge-admin-bank-problem-files",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/bundles/<int:bundle_id>/files/",
+        AdminBankProblemBundleFilesController.as_view(),
+        name="reejudge-admin-bank-problem-bundle-files",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/bundles/<int:bundle_id>/files/content/",
+        AdminBankProblemBundleFileContentController.as_view(),
+        name="reejudge-admin-bank-problem-bundle-file-content",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/bundles/<int:bundle_id>/files/download/",
+        AdminBankProblemBundleFileDownloadController.as_view(),
+        name="reejudge-admin-bank-problem-bundle-file-download",
+    ),
     path(
         "admin/problems/<int:problem_id>/bundles/",
         AdminBundleUploadController.as_view(),

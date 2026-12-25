@@ -5,6 +5,7 @@ from django.urls import path
 from reejudge.modules.problems.controllers import (
     AdminBankProblemAssetDeleteController,
     AdminBankProblemAssetsController,
+    AdminBankProblemAutoPopulateController,
     AdminBankProblemDetailController,
     AdminBankProblemsController,
     AdminCourseProblemsController,
@@ -45,6 +46,11 @@ urlpatterns = [
         "admin/bank-problems/<int:bank_problem_id>/",
         AdminBankProblemDetailController.as_view(),
         name="reejudge-admin-bank-problem-detail",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/auto-populate/",
+        AdminBankProblemAutoPopulateController.as_view(),
+        name="reejudge-admin-bank-problem-auto-populate",
     ),
     path(
         "admin/bank-problems/<int:bank_problem_id>/assets/",

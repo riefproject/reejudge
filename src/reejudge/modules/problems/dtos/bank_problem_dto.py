@@ -13,6 +13,10 @@ from reejudge.core.enums import (
 )
 from reejudge.core.pagination import PageRequestDTO
 from reejudge.core.types import UNSET, MaybeUnset
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    GradingTestGroupPlanDTO,
+    UpdateGradingPlanDTO,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +104,10 @@ class BankProblemDTO:
     placements: tuple[BankProblemPlacementSummaryDTO, ...] = ()
     assets: tuple[BankProblemAssetDTO, ...] = ()
     can_edit: bool = False
+    test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
+    subtask_points: tuple[float, ...] = ()
+    custom_scorer_file: str = ""
+    communicator_file: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,3 +173,4 @@ class UpdateBankProblemDTO:
     statement_source: MaybeUnset[str] = UNSET
     visibility: MaybeUnset[str] = UNSET
     default_grading_spec: UpdateGradingSpecDTO | None = None
+    grading_plan: UpdateGradingPlanDTO | None = None

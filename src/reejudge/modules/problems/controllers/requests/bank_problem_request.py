@@ -11,10 +11,18 @@ from reejudge.core.enums import (
     ScoringStyle,
     StatementFormat,
 )
+from reejudge.modules.problems.controllers.requests.problem_config_request import (
+    GradingTestGroupPlanRequestSerializer,
+)
 from reejudge.modules.problems.dtos.bank_problem_dto import (
     CreateBankProblemDTO,
     UpdateBankProblemDTO,
     UpdateGradingSpecDTO,
+)
+from reejudge.modules.problems.dtos.problem_config_dto import (
+    GradingTestCasePlanDTO,
+    GradingTestGroupPlanDTO,
+    UpdateGradingPlanDTO,
 )
 
 
@@ -139,11 +147,19 @@ class UpdateBankProblemRequestSerializer(serializers.Serializer):
         child=serializers.CharField(allow_blank=True, trim_whitespace=False),
         required=False,
     )
+    test_data = GradingTestGroupPlanRequestSerializer(many=True, required=False)
+    subtask_points = serializers.ListField(
+        child=serializers.FloatField(),
+        required=False,
+    )
+    custom_scorer_file = serializers.CharField(required=False, allow_blank=True)
+    communicator_file = serializers.CharField(required=False, allow_blank=True)
 
     def to_dto(self) -> UpdateBankProblemDTO:
         data: dict[str, Any] = dict(self.validated_data)
         bank_kwargs: dict[str, Any] = {}
         spec_kwargs: dict[str, Any] = {}
+        plan_kwargs: dict[str, Any] = {}
         spec_keys = {
             "grading_type",
             "scoring_style",
@@ -162,10 +178,31 @@ class UpdateBankProblemRequestSerializer(serializers.Serializer):
                     spec_kwargs[key] = dict(value)
                 else:
                     spec_kwargs[key] = value
+            elif key == "test_data":
+                plan_kwargs["test_data"] = tuple(
+                    GradingTestGroupPlanDTO(
+                        id=int(group["id"]),
+                        test_cases=tuple(
+                            GradingTestCasePlanDTO(
+                                input=str(tc["input"]),
+                                output=str(tc.get("output", "")),
+                                subtask_ids=tuple(int(sid) for sid in tc.get("subtask_ids", [])),
+                            )
+                            for tc in group.get("test_cases", [])
+                        ),
+                    )
+                    for group in value
+                )
+            elif key == "subtask_points":
+                plan_kwargs["subtask_points"] = tuple(float(pts) for pts in value)
+            elif key in ("custom_scorer_file", "communicator_file"):
+                plan_kwargs[key] = str(value).strip()
             else:
                 bank_kwargs[key] = value
         if spec_kwargs:
             bank_kwargs["default_grading_spec"] = UpdateGradingSpecDTO(**spec_kwargs)
+        if plan_kwargs:
+            bank_kwargs["grading_plan"] = UpdateGradingPlanDTO(**plan_kwargs)
         return UpdateBankProblemDTO(**bank_kwargs)
 
 

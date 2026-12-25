@@ -56,6 +56,7 @@ class ProblemConfig(models.Model):
     )
     due_date = models.DateTimeField(null=True, blank=True)
     reject_late_submissions = models.BooleanField(default=False)
+    is_setup_completed = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=utc_now)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -4,7 +4,7 @@ handle_path /oj-assets/* {
     @hashed_chunks path /chunks/* /assets/*
     header @hashed_chunks Cache-Control "public, max-age=31536000, immutable"
 
-    @deterministic_entries path /reejudge-xblock.js /reejudge-xblock.css
+    @deterministic_entries path /reejudge-xblock.js /reejudge-xblock.css /reejudge-studio.js /reejudge-studio.css
     header @deterministic_entries Cache-Control "public, max-age=60, must-revalidate"
 
     file_server

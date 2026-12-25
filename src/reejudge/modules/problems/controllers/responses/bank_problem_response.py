@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from reejudge.modules.problems.controllers.responses.problem_config_response import (
+    GradingTestGroupPlanResponseSerializer,
+)
+
 
 class GradingSpecResponseSerializer(serializers.Serializer):
     id = serializers.IntegerField()
@@ -58,6 +62,10 @@ class BankProblemDetailResponseSerializer(serializers.Serializer):
     placement_count = serializers.IntegerField()
     placements = BankProblemPlacementSummaryResponseSerializer(many=True)
     assets = BankProblemAssetResponseSerializer(many=True)
+    test_data = GradingTestGroupPlanResponseSerializer(many=True)
+    subtask_points = serializers.ListField(child=serializers.FloatField())
+    custom_scorer_file = serializers.CharField(allow_blank=True)
+    communicator_file = serializers.CharField(allow_blank=True)
     can_edit = serializers.BooleanField()
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()

@@ -35,6 +35,7 @@ _PLACEMENT_UPDATABLE_FIELDS = frozenset(
         "show_correctness",
         "due_date",
         "reject_late_submissions",
+        "is_setup_completed",
     }
 )
 
@@ -93,6 +94,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         show_correctness=instance.show_correctness,
         due_date=instance.due_date,
         reject_late_submissions=instance.reject_late_submissions,
+        is_setup_completed=bool(instance.is_setup_completed),
         created_at=instance.created_at,
         updated_at=max(instance.updated_at, bank.updated_at, spec.updated_at),
     )
@@ -225,6 +227,7 @@ class ProblemConfigRepository:
                 bank_problem_id=row.bank_problem_id,
                 is_grading_overridden=row.grading_spec_override_id is not None,
                 shared_placement_count=int(getattr(row, "shared_placement_count", 1)),
+                is_setup_completed=bool(row.is_setup_completed),
             )
             for row in rows
         )
@@ -300,6 +303,10 @@ class ProblemConfigRepository:
                     setattr(spec, field_name, value)
                     spec_changed.append(field_name)
 
+            if "is_setup_completed" not in changes and not instance.is_setup_completed:
+                instance.is_setup_completed = True
+                placement_changed.append("is_setup_completed")
+
             if placement_changed:
                 placement_changed.append("updated_at")
                 instance.save(update_fields=placement_changed)
@@ -348,8 +355,9 @@ class ProblemConfigRepository:
         instance = ProblemConfig.objects.filter(id=problem_id).first()
         if instance is None:
             return None
-        update_fields = ["bank_problem_id", "updated_at"]
+        update_fields = ["bank_problem_id", "is_setup_completed", "updated_at"]
         instance.bank_problem_id = bank_problem_id
+        instance.is_setup_completed = True
         if reset_override and instance.grading_spec_override_id is not None:
             instance.grading_spec_override_id = None
             update_fields.append("grading_spec_override_id")
@@ -384,6 +392,9 @@ class ProblemConfigRepository:
         GradingSpec.objects.filter(id=instance.effective_grading_spec.id).update(
             active_bundle_id=bundle_id
         )
+        if not instance.is_setup_completed:
+            instance.is_setup_completed = True
+            instance.save(update_fields=["is_setup_completed", "updated_at"])
 
     def set_active_bundle_for_spec(self, grading_spec_id: int, bundle_id: int) -> None:
         GradingSpec.objects.filter(id=grading_spec_id).update(active_bundle_id=bundle_id)

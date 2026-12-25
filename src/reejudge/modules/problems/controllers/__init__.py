@@ -3,6 +3,7 @@ from __future__ import annotations
 from reejudge.modules.problems.controllers.bank_problem_controller import (
     AdminBankProblemAssetDeleteController,
     AdminBankProblemAssetsController,
+    AdminBankProblemAutoPopulateController,
     AdminBankProblemDetailController,
     AdminBankProblemsController,
     AdminPlacementAttachBankProblemController,
@@ -25,6 +26,7 @@ from reejudge.modules.problems.controllers.problem_directory_controller import (
 __all__ = [
     "AdminBankProblemAssetDeleteController",
     "AdminBankProblemAssetsController",
+    "AdminBankProblemAutoPopulateController",
     "AdminBankProblemDetailController",
     "AdminBankProblemsController",
     "AdminCourseProblemsController",

@@ -12,8 +12,32 @@ class ValidatedZipEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleGradingTargetDTO:
+    grading_spec_id: int
+    active_bundle_id: int | None
+    grading_type: str
+    scoring_style: str
+    checker_type: str
+    float_epsilon: float | None
+    time_limit_ms: int
+    memory_limit_kb: int
+    max_score: float = 100.0
+    problem_id: int = 0
+    storage_scope_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class UploadBundleInputDTO:
     problem_id: int
+    uploaded_by_user_id: int
+    archive_bytes: bytes
+    subtask_points: dict[int, float] | None = None
+    merge_scope: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UploadBankBundleInputDTO:
+    bank_problem_id: int
     uploaded_by_user_id: int
     archive_bytes: bytes
     subtask_points: dict[int, float] | None = None
@@ -30,8 +54,26 @@ class UploadBundleFileInputDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class UploadBankBundleFileInputDTO:
+    bank_problem_id: int
+    bundle_id: int | None
+    uploaded_by_user_id: int
+    path: str
+    file_bytes: bytes
+
+
+@dataclass(frozen=True, slots=True)
 class DeleteBundleFileInputDTO:
     problem_id: int
+    bundle_id: int
+    uploaded_by_user_id: int
+    path: str | None = None
+    scope: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteBankBundleFileInputDTO:
+    bank_problem_id: int
     bundle_id: int
     uploaded_by_user_id: int
     path: str | None = None

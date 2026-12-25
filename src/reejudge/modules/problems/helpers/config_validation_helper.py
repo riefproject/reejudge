@@ -58,6 +58,7 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
         allow_custom_run=config.allow_custom_run,
         max_score=config.max_score,
         due_date=config.due_date,
+        is_setup_completed=config.is_setup_completed,
         starter_code=filter_starter_code_for_languages(
             config.starter_code,
             config.allowed_languages,

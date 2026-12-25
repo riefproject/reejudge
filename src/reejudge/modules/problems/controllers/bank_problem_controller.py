@@ -12,9 +12,11 @@ from rest_framework.response import Response
 from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff
 from reejudge.core.views import ReejudgeAPIView
+from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
 from reejudge.modules.problems.controllers.requests import (
     AdminBankProblemsQuerySerializer,
     AttachBankProblemRequestSerializer,
+    AutoPopulateRequestSerializer,
     CreateBankProblemRequestSerializer,
     CreateGradingOverrideRequestSerializer,
     ForkBankProblemRequestSerializer,
@@ -23,6 +25,7 @@ from reejudge.modules.problems.controllers.requests import (
     UploadBankProblemAssetRequestSerializer,
 )
 from reejudge.modules.problems.controllers.responses import (
+    AutoPopulatePlanResponseSerializer,
     BankProblemAssetListResponseSerializer,
     BankProblemAssetResponseSerializer,
     BankProblemDetailResponseSerializer,
@@ -141,7 +144,11 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
 
     def __init__(self, service: BankProblemService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
-        self._service = service if service is not None else BankProblemService()
+        self._service = (
+            service
+            if service is not None
+            else BankProblemService(manifest_port=BundleManifestPlanAdapter())
+        )
 
     @extend_schema(
         operation_id="admin_bank_problems_retrieve",
@@ -202,6 +209,49 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
     def delete(self, request: Request, bank_problem_id: int) -> Response:
         self._service.delete_bank_problem(request.user, bank_problem_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminBankProblemAutoPopulateController(ReejudgeAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def __init__(self, service: BankProblemService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = (
+            service
+            if service is not None
+            else BankProblemService(manifest_port=BundleManifestPlanAdapter())
+        )
+
+    @extend_schema(
+        operation_id="admin_bank_problems_auto_populate_create",
+        tags=["Admin Problem Bank"],
+        summary="Propose test_data and subtask_points from a bank problem's active bundle files",
+        description=(
+            "Auto-detects sample/official test groups and default subtask weights from the "
+            "bank problem's uploaded files without persisting any changes."
+        ),
+        request=AutoPopulateRequestSerializer,
+        responses={
+            200: AutoPopulatePlanResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, bank_problem_id: int) -> Response:
+        serializer = AutoPopulateRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        proposal = self._service.auto_populate_bank_grading_plan(
+            request.user,
+            bank_problem_id,
+            grading_type=serializer.validated_data.get("grading_type"),
+            scoring_style=serializer.validated_data.get("scoring_style"),
+        )
+        return Response(
+            AutoPopulatePlanResponseSerializer(proposal).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class AdminStatementPreviewController(ReejudgeAPIView):

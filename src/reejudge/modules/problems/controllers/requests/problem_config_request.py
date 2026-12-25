@@ -141,6 +141,7 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     )
     due_date = serializers.DateTimeField(required=False, allow_null=True)
     reject_late_submissions = serializers.BooleanField(required=False)
+    is_setup_completed = serializers.BooleanField(required=False)
     test_data = GradingTestGroupPlanRequestSerializer(many=True, required=False)
     subtask_points = serializers.ListField(
         child=serializers.FloatField(),

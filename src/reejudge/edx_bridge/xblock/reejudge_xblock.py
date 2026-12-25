@@ -3,8 +3,10 @@ from __future__ import annotations
 import html
 import importlib.resources
 import json
+import math
 from typing import Any
 
+from django.conf import settings
 from web_fragments.fragment import Fragment
 from webob import Response
 from xblock.completable import CompletableXBlockMixin
@@ -129,6 +131,54 @@ class ReejudgeXBlock(
         )
         return fragment
 
+    def author_view(self, context: dict[str, Any] | None = None) -> Fragment:
+        del context
+        return self._render_studio_fragment("author")
+
+    def studio_view(self, context: dict[str, Any] | None = None) -> Fragment:
+        del context
+        return self._render_studio_fragment("studio")
+
+    def _render_studio_fragment(self, view_mode: str) -> Fragment:
+        usage_key = self._resolve_usage_key()
+        course_id = self._resolve_course_id()
+        problem_id = self._resolve_or_register_problem_id(usage_key, course_id)
+        lms_oj_base = self._resolve_lms_oj_base()
+        update_fields_url = self.runtime.handler_url(self, "update_studio_fields")
+
+        template = _load_package_text("templates/studio_shell.html")
+        body = template.format(
+            view_mode=html.escape(view_mode),
+            problem_id=problem_id if problem_id is not None else "",
+            usage_key=html.escape(usage_key),
+            course_id=html.escape(course_id),
+            api_base=f"/{API_V1_PREFIX}",
+            lms_oj_base=html.escape(lms_oj_base),
+            display_name=html.escape(str(self.display_name)),
+            problem_slug=html.escape(str(self.problem_slug)),
+            weight=html.escape(str(float(self.weight))),
+            update_fields_url=html.escape(str(update_fields_url)),
+        )
+        fragment = Fragment(body)
+        fragment.add_css_url("/oj-assets/reejudge-studio.css")
+        fragment.add_javascript(_load_package_text("public/reejudge_studio.js"))
+        fragment.initialize_js(
+            "ReejudgeStudioInit",
+            json_args={
+                "view_mode": view_mode,
+                "problem_id": problem_id,
+                "usage_key": usage_key,
+                "course_id": course_id,
+                "api_base_url": f"/{API_V1_PREFIX}",
+                "lms_oj_base": lms_oj_base,
+                "display_name": str(self.display_name),
+                "problem_slug": str(self.problem_slug),
+                "weight": float(self.weight),
+                "update_fields_url": update_fields_url,
+            },
+        )
+        return fragment
+
     def public_view(self, context: dict[str, Any] | None = None) -> Fragment:
         del context
         title = html.escape(str(self.display_name))
@@ -200,6 +250,75 @@ class ReejudgeXBlock(
                 details=exc.details,
             )
             raise JsonHandlerError(exc.http_status, envelope["error"]) from exc
+
+    @XBlock.json_handler
+    def update_studio_fields(self, data: dict[str, Any], suffix: str = "") -> Response:
+        del suffix
+        try:
+            if not isinstance(data, dict):
+                raise InvalidPayloadError("Request payload must be a JSON object.")
+
+            if "display_name" in data:
+                raw_name = data["display_name"]
+                if not isinstance(raw_name, str) or not raw_name.strip():
+                    raise InvalidPayloadError(
+                        "display_name must be a non-empty string.",
+                        details={"field": "display_name"},
+                    )
+                self.display_name = raw_name.strip()[:255]
+
+            if "problem_slug" in data:
+                raw_slug = data["problem_slug"]
+                if not isinstance(raw_slug, str) or not raw_slug.strip():
+                    raise InvalidPayloadError(
+                        "problem_slug must be a non-empty string.",
+                        details={"field": "problem_slug"},
+                    )
+                self.problem_slug = raw_slug.strip()[:128]
+
+            if "weight" in data:
+                raw_weight = data["weight"]
+                try:
+                    parsed_weight = float(raw_weight)
+                except (TypeError, ValueError) as exc:
+                    raise InvalidPayloadError(
+                        "weight must be a positive number.",
+                        details={"field": "weight"},
+                    ) from exc
+                if not math.isfinite(parsed_weight) or parsed_weight <= 0.0:
+                    raise InvalidPayloadError(
+                        "weight must be greater than 0.",
+                        details={"field": "weight"},
+                    )
+                self.weight = parsed_weight
+
+            body = json.dumps(
+                {
+                    "display_name": str(self.display_name),
+                    "problem_slug": str(self.problem_slug),
+                    "weight": float(self.weight),
+                }
+            )
+            return Response(
+                body=body,
+                status=200,
+                content_type="application/json",
+                charset="utf-8",
+            )
+        except ReejudgeError as exc:
+            envelope = build_error_payload(
+                code=exc.code,
+                message=exc.message,
+                details=exc.details,
+            )
+            raise JsonHandlerError(exc.http_status, envelope["error"]) from exc
+
+    @staticmethod
+    def _resolve_lms_oj_base() -> str:
+        lms_root = str(getattr(settings, "LMS_ROOT_URL", "") or "").strip().rstrip("/")
+        if lms_root:
+            return f"{lms_root}/oj/"
+        return "/oj/"
 
     def _get_problem_service(self) -> ProblemConfigService:
         return ProblemConfigService()

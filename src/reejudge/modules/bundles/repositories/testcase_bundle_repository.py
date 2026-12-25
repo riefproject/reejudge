@@ -38,6 +38,10 @@ class TestcaseBundleRepository:
         instance = TestcaseBundle.objects.by_problem_and_sha256(problem_id, sha256).first()
         return _to_dto(instance, problem_id=problem_id) if instance is not None else None
 
+    def get_by_sha256(self, sha256: str) -> BundleDTO | None:
+        instance = TestcaseBundle.objects.filter(sha256=sha256.lower()).order_by("-id").first()
+        return _to_dto(instance) if instance is not None else None
+
     def create_bundle(self, dto: CreateBundleRecordDTO) -> BundleDTO:
         if dto.grading_spec_id > 0:
             instance = TestcaseBundle.objects.create(

@@ -11,6 +11,7 @@ from reejudge.core.constants import (
     GRADING_TYPE_BLACKBOX_INTERACTIVE,
 )
 from reejudge.core.enums import JobKind
+from reejudge.modules.bundles.dtos.bundle_dto import BundleGradingTargetDTO
 from reejudge.modules.problems.dtos.problem_config_dto import ProblemConfigDTO
 
 
@@ -20,11 +21,14 @@ def _build_verify_program_job_message(
     job_kind: JobKind,
     grading_type: str,
     bundle_id: int,
-    problem: ProblemConfigDTO,
+    problem: ProblemConfigDTO | BundleGradingTargetDTO,
     bundle_sha256: str,
     program_language: str,
     enqueued_at_ms: int,
 ) -> dict[str, Any]:
+    worker_problem_id = (
+        problem.problem_id if isinstance(problem, BundleGradingTargetDTO) else problem.id
+    )
     return {
         "schema_version": GRADING_JOB_SCHEMA_VERSION,
         "job_id": job_id,
@@ -34,7 +38,7 @@ def _build_verify_program_job_message(
         "custom_run_id": None,
         "bundle_id": bundle_id,
         "grading_type": grading_type,
-        "problem_id": problem.id,
+        "problem_id": worker_problem_id,
         "bundle_sha256": bundle_sha256,
         "language": program_language,
         "source_code": "",
@@ -61,7 +65,7 @@ def build_verify_checker_job_message(
     *,
     job_id: str,
     bundle_id: int,
-    problem: ProblemConfigDTO,
+    problem: ProblemConfigDTO | BundleGradingTargetDTO,
     bundle_sha256: str,
     checker_language: str,
     enqueued_at_ms: int,
@@ -82,7 +86,7 @@ def build_verify_communicator_job_message(
     *,
     job_id: str,
     bundle_id: int,
-    problem: ProblemConfigDTO,
+    problem: ProblemConfigDTO | BundleGradingTargetDTO,
     bundle_sha256: str,
     communicator_language: str,
     enqueued_at_ms: int,
