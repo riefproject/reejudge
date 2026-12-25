@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.db import transaction
 
 from reejudge.core.pagination import paginate_queryset
+from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
 from reejudge.modules.problems.dtos.bank_problem_dto import (
     BankProblemDTO,
     BankProblemFilterDTO,
@@ -12,12 +13,10 @@ from reejudge.modules.problems.dtos.bank_problem_dto import (
     CreateBankProblemDTO,
 )
 from reejudge.modules.problems.models.bank_problem_model import BankProblem
-from reejudge.modules.problems.models.grading_spec_model import GradingSpec
 from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 from reejudge.modules.problems.repositories.bank_problem_asset_repository import (
     BankProblemAssetRepository,
 )
-from reejudge.modules.problems.repositories.grading_spec_repository import grading_spec_to_dto
 
 
 def _can_edit_bank(bank: BankProblem, *, actor_user_id: int, is_global_staff: bool) -> bool:
@@ -42,7 +41,7 @@ class BankProblemRepository:
         include_details: bool = False,
     ) -> BankProblemDTO | None:
         instance = (
-            BankProblem.objects.with_default_spec()
+            BankProblem.objects.with_relations()
             .with_placement_counts()
             .filter(id=bank_problem_id)
             .first()
@@ -62,7 +61,6 @@ class BankProblemRepository:
                     course_id=row.course_id,
                     chapter=row.chapter,
                     title=row.title or row.slug,
-                    is_grading_overridden=row.grading_spec_override_id is not None,
                 )
                 for row in placement_rows
             )
@@ -74,8 +72,17 @@ class BankProblemRepository:
             statement_format=instance.statement_format,
             statement_source=instance.statement_source,
             statement_html=instance.statement_html,
-            default_grading_spec=grading_spec_to_dto(instance.default_grading_spec),
+            active_bundle_id=instance.active_bundle_id,
+            grading_type=instance.grading_type,
+            scoring_style=instance.scoring_style,
+            checker_type=instance.checker_type,
+            float_epsilon=instance.float_epsilon,
+            time_limit_ms=instance.time_limit_ms,
+            memory_limit_kb=instance.memory_limit_kb,
+            allowed_languages=tuple(instance.allowed_languages or ()),
+            starter_code=dict(instance.starter_code or {}),
             forked_from_id=instance.forked_from_id,
+            forked_from_title=instance.forked_from.title if instance.forked_from else None,
             owner_user_id=instance.owner_user_id,
             visibility=instance.visibility,
             placement_count=int(getattr(instance, "placement_count", 0)),
@@ -96,36 +103,26 @@ class BankProblemRepository:
         *,
         normalized_source: str,
         rendered_html: str,
-        existing_grading_spec_id: int | None = None,
         forked_from_id: int | None = None,
     ) -> BankProblemDTO:
-        with transaction.atomic():
-            if existing_grading_spec_id is not None:
-                spec_id = existing_grading_spec_id
-            else:
-                spec = GradingSpec.objects.create(
-                    label="Default",
-                    grading_type=dto.grading_type,
-                    scoring_style=dto.scoring_style,
-                    checker_type=dto.checker_type,
-                    float_epsilon=dto.float_epsilon,
-                    time_limit_ms=dto.time_limit_ms,
-                    memory_limit_kb=dto.memory_limit_kb,
-                    allowed_languages=list(dto.allowed_languages),
-                    starter_code=dict(dto.starter_code),
-                )
-                spec_id = spec.id
-            created = BankProblem.objects.create(
-                slug=dto.slug,
-                title=dto.title,
-                statement_format=dto.statement_format,
-                statement_source=normalized_source,
-                statement_html=rendered_html,
-                default_grading_spec_id=spec_id,
-                forked_from_id=forked_from_id,
-                owner_user_id=dto.owner_user_id,
-                visibility=dto.visibility,
-            )
+        created = BankProblem.objects.create(
+            slug=dto.slug,
+            title=dto.title,
+            statement_format=dto.statement_format,
+            statement_source=normalized_source,
+            statement_html=rendered_html,
+            grading_type=dto.grading_type,
+            scoring_style=dto.scoring_style,
+            checker_type=dto.checker_type,
+            float_epsilon=dto.float_epsilon,
+            time_limit_ms=dto.time_limit_ms,
+            memory_limit_kb=dto.memory_limit_kb,
+            allowed_languages=list(dto.allowed_languages),
+            starter_code=dict(dto.starter_code),
+            forked_from_id=forked_from_id,
+            owner_user_id=dto.owner_user_id,
+            visibility=dto.visibility,
+        )
         result = self.get_by_id(
             created.id,
             actor_user_id=dto.owner_user_id,
@@ -134,6 +131,39 @@ class BankProblemRepository:
         )
         assert result is not None
         return result
+
+    def clone_active_bundle(
+        self,
+        *,
+        source_bank_problem_id: int,
+        target_bank_problem_id: int,
+        actor_user_id: int = 0,
+    ) -> int | None:
+        source = (
+            BankProblem.objects.select_related("active_bundle")
+            .filter(id=source_bank_problem_id)
+            .first()
+        )
+        if source is None or source.active_bundle is None:
+            return None
+        src_bundle = source.active_bundle
+        with transaction.atomic():
+            cloned_bundle = TestcaseBundle.objects.create(
+                bank_problem_id=target_bank_problem_id,
+                sha256=src_bundle.sha256,
+                storage_path=src_bundle.storage_path,
+                archive_size_bytes=src_bundle.archive_size_bytes,
+                file_count=src_bundle.file_count,
+                manifest_json=dict(src_bundle.manifest_json),
+                checker_language=src_bundle.checker_language,
+                verification_status=src_bundle.verification_status,
+                verification_log=src_bundle.verification_log,
+                uploaded_by_user_id=actor_user_id or src_bundle.uploaded_by_user_id,
+            )
+            BankProblem.objects.filter(id=target_bank_problem_id).update(
+                active_bundle_id=cloned_bundle.id
+            )
+        return int(cloned_bundle.id)
 
     def update_fields(
         self,
@@ -147,11 +177,18 @@ class BankProblemRepository:
             return False
         changed: list[str] = []
         for key, value in updates.items():
+            if key == "allowed_languages" and isinstance(value, tuple):
+                value = list(value)
+            elif key == "starter_code" and isinstance(value, dict):
+                value = dict(value)
             setattr(instance, key, value)
             changed.append(key)
         changed.append("updated_at")
         instance.save(update_fields=changed)
         return True
+
+    def set_active_bundle(self, bank_problem_id: int, bundle_id: int | None) -> None:
+        BankProblem.objects.filter(id=bank_problem_id).update(active_bundle_id=bundle_id)
 
     def count_placements(self, bank_problem_id: int) -> int:
         return int(ProblemConfig.objects.filter(bank_problem_id=bank_problem_id).count())
@@ -164,14 +201,8 @@ class BankProblemRepository:
         )
 
     def delete_bank_problem(self, bank_problem_id: int) -> bool:
-        with transaction.atomic():
-            instance = BankProblem.objects.filter(id=bank_problem_id).first()
-            if instance is None:
-                return False
-            spec_id = instance.default_grading_spec_id
-            instance.delete()
-            GradingSpec.objects.filter(id=spec_id).delete()
-        return True
+        deleted_count, _ = BankProblem.objects.filter(id=bank_problem_id).delete()
+        return deleted_count > 0
 
     def search_bank(
         self,
@@ -182,7 +213,7 @@ class BankProblemRepository:
         filters: BankProblemFilterDTO,
     ) -> BankProblemPageDTO:
         base_qs = (
-            BankProblem.objects.with_default_spec()
+            BankProblem.objects.with_relations()
             .with_placement_counts()
             .visible_to_staff(
                 user_id=actor_user_id,
@@ -209,16 +240,17 @@ class BankProblemRepository:
                 slug=row.slug,
                 title=row.title,
                 statement_format=row.statement_format,
-                grading_type=row.default_grading_spec.grading_type,
-                scoring_style=row.default_grading_spec.scoring_style,
-                time_limit_ms=row.default_grading_spec.time_limit_ms,
-                memory_limit_kb=row.default_grading_spec.memory_limit_kb,
-                has_active_bundle=row.default_grading_spec.active_bundle_id is not None,
-                active_bundle_id=row.default_grading_spec.active_bundle_id,
+                grading_type=row.grading_type,
+                scoring_style=row.scoring_style,
+                time_limit_ms=row.time_limit_ms,
+                memory_limit_kb=row.memory_limit_kb,
+                has_active_bundle=row.active_bundle_id is not None,
+                active_bundle_id=row.active_bundle_id,
                 owner_user_id=row.owner_user_id,
                 visibility=row.visibility,
                 placement_count=int(getattr(row, "placement_count", 0)),
                 forked_from_id=row.forked_from_id,
+                forked_from_title=row.forked_from.title if row.forked_from else None,
                 can_edit=_can_edit_bank(
                     row,
                     actor_user_id=actor_user_id,

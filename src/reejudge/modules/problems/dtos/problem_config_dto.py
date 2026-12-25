@@ -75,9 +75,6 @@ class ProblemConfigDTO:
     title: str = ""
     chapter: str = ""
     bank_problem_id: int = 0
-    default_grading_spec_id: int = 0
-    effective_grading_spec_id: int = 0
-    is_grading_overridden: bool = False
     shared_placement_count: int = 1
     statement_format: str = StatementFormat.MARKDOWN.value
     statement_source: str = ""
@@ -107,7 +104,6 @@ class ProblemSummaryDTO:
     title: str = ""
     chapter: str = ""
     bank_problem_id: int = 0
-    is_grading_overridden: bool = False
     time_limit_ms: int = 2000
     memory_limit_kb: int = 262144
     statement_format: str = StatementFormat.MARKDOWN.value

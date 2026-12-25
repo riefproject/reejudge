@@ -65,7 +65,7 @@ def test_bank_problem_direct_bundle_files_plan_and_worker_download(tmp_path: Pat
         assert create_resp.status_code == 201, create_resp.content
         bank_id = create_resp.data["id"]
         assert create_resp.data["placement_count"] == 0
-        assert create_resp.data["default_grading_spec"]["active_bundle_id"] is None
+        assert create_resp.data["active_bundle_id"] is None
         assert create_resp.data["test_data"] == []
 
         # 2. Upload ZIP directly to BankProblem.
@@ -94,7 +94,7 @@ def test_bank_problem_direct_bundle_files_plan_and_worker_download(tmp_path: Pat
         # 3. Detail endpoint exposes active_bundle_id, test_data, subtask_points.
         detail_resp = client.get(f"/api/reejudge/v1/admin/bank-problems/{bank_id}/")
         assert detail_resp.status_code == 200
-        assert detail_resp.data["default_grading_spec"]["active_bundle_id"] == bundle_id
+        assert detail_resp.data["active_bundle_id"] == bundle_id
         assert detail_resp.data["subtask_points"] == [100.0]
         assert len(detail_resp.data["test_data"]) == 2
 

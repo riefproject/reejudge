@@ -7,29 +7,12 @@ from reejudge.modules.problems.controllers.responses.problem_config_response imp
 )
 
 
-class GradingSpecResponseSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    label = serializers.CharField(allow_blank=True)
-    active_bundle_id = serializers.IntegerField(allow_null=True)
-    grading_type = serializers.CharField()
-    scoring_style = serializers.CharField()
-    checker_type = serializers.CharField()
-    float_epsilon = serializers.FloatField(allow_null=True)
-    time_limit_ms = serializers.IntegerField()
-    memory_limit_kb = serializers.IntegerField()
-    allowed_languages = serializers.ListField(child=serializers.CharField())
-    starter_code = serializers.DictField(child=serializers.CharField())
-    created_at = serializers.DateTimeField()
-    updated_at = serializers.DateTimeField()
-
-
 class BankProblemPlacementSummaryResponseSerializer(serializers.Serializer):
     problem_id = serializers.IntegerField()
     usage_key = serializers.CharField()
     course_id = serializers.CharField()
     chapter = serializers.CharField(allow_blank=True)
     title = serializers.CharField(allow_blank=True)
-    is_grading_overridden = serializers.BooleanField()
 
 
 class BankProblemAssetResponseSerializer(serializers.Serializer):
@@ -55,8 +38,17 @@ class BankProblemDetailResponseSerializer(serializers.Serializer):
     statement_format = serializers.CharField()
     statement_source = serializers.CharField(allow_blank=True)
     statement_html = serializers.CharField(allow_blank=True)
-    default_grading_spec = GradingSpecResponseSerializer()
+    active_bundle_id = serializers.IntegerField(allow_null=True)
+    grading_type = serializers.CharField()
+    scoring_style = serializers.CharField()
+    checker_type = serializers.CharField()
+    float_epsilon = serializers.FloatField(allow_null=True)
+    time_limit_ms = serializers.IntegerField()
+    memory_limit_kb = serializers.IntegerField()
+    allowed_languages = serializers.ListField(child=serializers.CharField())
+    starter_code = serializers.DictField(child=serializers.CharField())
     forked_from_id = serializers.IntegerField(allow_null=True)
+    forked_from_title = serializers.CharField(allow_null=True)
     owner_user_id = serializers.IntegerField()
     visibility = serializers.CharField()
     placement_count = serializers.IntegerField()
@@ -86,6 +78,7 @@ class BankProblemListItemResponseSerializer(serializers.Serializer):
     visibility = serializers.CharField()
     placement_count = serializers.IntegerField()
     forked_from_id = serializers.IntegerField(allow_null=True)
+    forked_from_title = serializers.CharField(allow_null=True)
     can_edit = serializers.BooleanField()
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()

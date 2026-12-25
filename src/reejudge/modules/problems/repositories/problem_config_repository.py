@@ -16,7 +16,6 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
     UpdateProblemConfigDTO,
 )
 from reejudge.modules.problems.models.bank_problem_model import BankProblem
-from reejudge.modules.problems.models.grading_spec_model import GradingSpec
 from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 
 _UNKNOWN_COURSE_ID = "course-v1:unknown+unknown+unknown"
@@ -39,7 +38,7 @@ _PLACEMENT_UPDATABLE_FIELDS = frozenset(
     }
 )
 
-_GRADING_SPEC_UPDATABLE_FIELDS = frozenset(
+_BANK_GRADING_UPDATABLE_FIELDS = frozenset(
     {
         "grading_type",
         "scoring_style",
@@ -55,7 +54,6 @@ _GRADING_SPEC_UPDATABLE_FIELDS = frozenset(
 
 def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
     bank = instance.bank_problem
-    spec = instance.effective_grading_spec
     shared_count = getattr(instance, "shared_placement_count", None)
     if shared_count is None:
         shared_count = ProblemConfig.objects.filter(
@@ -69,24 +67,21 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         title=instance.title or bank.title or instance.slug,
         chapter=instance.chapter,
         bank_problem_id=bank.id,
-        default_grading_spec_id=bank.default_grading_spec_id,
-        effective_grading_spec_id=spec.id,
-        is_grading_overridden=instance.grading_spec_override_id is not None,
         shared_placement_count=int(shared_count),
         statement_format=bank.statement_format,
         statement_source=bank.statement_source,
         statement_html=bank.statement_html,
-        active_bundle_id=spec.active_bundle_id,
+        active_bundle_id=bank.active_bundle_id,
         mode=instance.mode,
-        grading_type=spec.grading_type,
-        scoring_style=spec.scoring_style,
+        grading_type=bank.grading_type,
+        scoring_style=bank.scoring_style,
         grading_policy=instance.grading_policy,
-        checker_type=spec.checker_type,
-        float_epsilon=spec.float_epsilon,
-        time_limit_ms=spec.time_limit_ms,
-        memory_limit_kb=spec.memory_limit_kb,
-        allowed_languages=tuple(spec.allowed_languages or ()),
-        starter_code=dict(spec.starter_code or {}),
+        checker_type=bank.checker_type,
+        float_epsilon=bank.float_epsilon,
+        time_limit_ms=bank.time_limit_ms,
+        memory_limit_kb=bank.memory_limit_kb,
+        allowed_languages=tuple(bank.allowed_languages or ()),
+        starter_code=dict(bank.starter_code or {}),
         max_score=instance.max_score,
         completion_threshold=instance.completion_threshold,
         max_attempts=instance.max_attempts,
@@ -96,7 +91,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         reject_late_submissions=instance.reject_late_submissions,
         is_setup_completed=bool(instance.is_setup_completed),
         created_at=instance.created_at,
-        updated_at=max(instance.updated_at, bank.updated_at, spec.updated_at),
+        updated_at=max(instance.updated_at, bank.updated_at),
     )
 
 
@@ -144,11 +139,9 @@ class ProblemConfigRepository:
             return _to_dto(existing), False
 
         with transaction.atomic():
-            spec = GradingSpec.objects.create(label="Default")
             bank = BankProblem.objects.create(
                 slug=resolved_slug,
                 title=resolved_title,
-                default_grading_spec=spec,
             )
             created_instance = ProblemConfig.objects.create(
                 usage_key=usage_key,
@@ -218,14 +211,13 @@ class ProblemConfigRepository:
                 chapter=row.chapter,
                 slug=row.slug,
                 usage_key=row.usage_key,
-                has_active_bundle=row.effective_grading_spec.active_bundle_id is not None,
-                active_bundle_id=row.effective_grading_spec.active_bundle_id,
+                has_active_bundle=row.bank_problem.active_bundle_id is not None,
+                active_bundle_id=row.bank_problem.active_bundle_id,
                 mode=row.mode,
-                grading_type=row.effective_grading_spec.grading_type,
-                scoring_style=row.effective_grading_spec.scoring_style,
+                grading_type=row.bank_problem.grading_type,
+                scoring_style=row.bank_problem.scoring_style,
                 updated_at=row.updated_at,
                 bank_problem_id=row.bank_problem_id,
-                is_grading_overridden=row.grading_spec_override_id is not None,
                 shared_placement_count=int(getattr(row, "shared_placement_count", 1)),
                 is_setup_completed=bool(row.is_setup_completed),
             )
@@ -287,21 +279,21 @@ class ProblemConfigRepository:
 
         changes = dto.provided_changes()
         placement_changed: list[str] = []
-        spec_changed: list[str] = []
-        spec = instance.effective_grading_spec
+        bank = instance.bank_problem
+        bank_changed: list[str] = []
 
         with transaction.atomic():
             for field_name, value in changes.items():
                 if field_name in _PLACEMENT_UPDATABLE_FIELDS:
                     setattr(instance, field_name, value)
                     placement_changed.append(field_name)
-                elif field_name in _GRADING_SPEC_UPDATABLE_FIELDS:
+                elif field_name in _BANK_GRADING_UPDATABLE_FIELDS:
                     if field_name == "allowed_languages" and isinstance(value, tuple):
                         value = list(value)
                     elif field_name == "starter_code" and isinstance(value, dict):
                         value = dict(value)
-                    setattr(spec, field_name, value)
-                    spec_changed.append(field_name)
+                    setattr(bank, field_name, value)
+                    bank_changed.append(field_name)
 
             if "is_setup_completed" not in changes and not instance.is_setup_completed:
                 instance.is_setup_completed = True
@@ -311,12 +303,6 @@ class ProblemConfigRepository:
                 placement_changed.append("updated_at")
                 instance.save(update_fields=placement_changed)
 
-            if spec_changed:
-                spec_changed.append("updated_at")
-                spec.save(update_fields=spec_changed)
-
-            bank = instance.bank_problem
-            bank_changed: list[str] = []
             if rendered_statement is not None:
                 stmt_fmt, stmt_src, stmt_html = rendered_statement
                 bank.statement_format = stmt_fmt
@@ -340,7 +326,7 @@ class ProblemConfigRepository:
                     bank_changed.append("slug")
             if bank_changed:
                 bank_changed.append("updated_at")
-                bank.save(update_fields=bank_changed)
+                bank.save(update_fields=list(dict.fromkeys(bank_changed)))
 
         reloaded = ProblemConfig.objects.with_resolved_relations().get(id=problem_id)
         return _to_dto(reloaded)
@@ -349,52 +335,24 @@ class ProblemConfigRepository:
         self,
         problem_id: int,
         bank_problem_id: int,
-        *,
-        reset_override: bool = True,
     ) -> ProblemConfigDTO | None:
         instance = ProblemConfig.objects.filter(id=problem_id).first()
         if instance is None:
             return None
-        update_fields = ["bank_problem_id", "is_setup_completed", "updated_at"]
         instance.bank_problem_id = bank_problem_id
         instance.is_setup_completed = True
-        if reset_override and instance.grading_spec_override_id is not None:
-            instance.grading_spec_override_id = None
-            update_fields.append("grading_spec_override_id")
-        instance.save(update_fields=update_fields)
-        reloaded = ProblemConfig.objects.with_resolved_relations().get(id=problem_id)
-        return _to_dto(reloaded)
-
-    def set_grading_spec_override(
-        self,
-        problem_id: int,
-        grading_spec_id: int | None,
-    ) -> ProblemConfigDTO | None:
-        instance = ProblemConfig.objects.filter(id=problem_id).first()
-        if instance is None:
-            return None
-        instance.grading_spec_override_id = grading_spec_id
-        instance.save(update_fields=["grading_spec_override_id", "updated_at"])
+        instance.save(update_fields=["bank_problem_id", "is_setup_completed", "updated_at"])
         reloaded = ProblemConfig.objects.with_resolved_relations().get(id=problem_id)
         return _to_dto(reloaded)
 
     def set_active_bundle(self, problem_id: int, bundle_id: int) -> None:
-        instance = (
-            ProblemConfig.objects.select_related(
-                "bank_problem__default_grading_spec",
-                "grading_spec_override",
-            )
-            .filter(id=problem_id)
-            .first()
-        )
+        instance = ProblemConfig.objects.filter(id=problem_id).first()
         if instance is None:
             return
-        GradingSpec.objects.filter(id=instance.effective_grading_spec.id).update(
-            active_bundle_id=bundle_id
-        )
+        BankProblem.objects.filter(id=instance.bank_problem_id).update(active_bundle_id=bundle_id)
         if not instance.is_setup_completed:
             instance.is_setup_completed = True
             instance.save(update_fields=["is_setup_completed", "updated_at"])
 
-    def set_active_bundle_for_spec(self, grading_spec_id: int, bundle_id: int) -> None:
-        GradingSpec.objects.filter(id=grading_spec_id).update(active_bundle_id=bundle_id)
+    def set_active_bundle_for_bank(self, bank_problem_id: int, bundle_id: int) -> None:
+        BankProblem.objects.filter(id=bank_problem_id).update(active_bundle_id=bundle_id)

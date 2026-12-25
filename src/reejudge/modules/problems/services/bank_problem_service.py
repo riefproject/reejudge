@@ -7,7 +7,11 @@ from django.conf import settings
 from django.db import transaction
 
 from reejudge.core.constants import DEFAULT_MAX_SOURCE_BYTES
-from reejudge.core.enums import BankProblemVisibility, CheckerType
+from reejudge.core.enums import (
+    AttachBankProblemMode,
+    BankProblemVisibility,
+    CheckerType,
+)
 from reejudge.core.errors.exceptions import (
     ConflictError,
     InvalidPayloadError,
@@ -26,7 +30,6 @@ from reejudge.modules.problems.dtos.bank_problem_dto import (
     BankProblemPageDTO,
     CreateBankProblemDTO,
     UpdateBankProblemDTO,
-    UpdateGradingSpecDTO,
 )
 from reejudge.modules.problems.dtos.problem_config_dto import (
     AutoPopulatePlanDTO,
@@ -49,7 +52,6 @@ from reejudge.modules.problems.repositories.bank_problem_asset_repository import
     BankProblemAssetRepository,
 )
 from reejudge.modules.problems.repositories.bank_problem_repository import BankProblemRepository
-from reejudge.modules.problems.repositories.grading_spec_repository import GradingSpecRepository
 from reejudge.modules.problems.repositories.problem_config_repository import (
     ProblemConfigRepository,
 )
@@ -67,14 +69,11 @@ def _attach_bank_grading_plan(
     *,
     active_bundle_id: int | None = None,
 ) -> BankProblemDTO:
-    next_spec = (
-        replace(bank.default_grading_spec, active_bundle_id=active_bundle_id)
-        if active_bundle_id is not None
-        else bank.default_grading_spec
-    )
     return replace(
         bank,
-        default_grading_spec=next_spec,
+        active_bundle_id=active_bundle_id
+        if active_bundle_id is not None
+        else bank.active_bundle_id,
         test_data=plan.test_data,
         subtask_points=plan.subtask_points,
         custom_scorer_file=plan.custom_scorer_file,
@@ -86,14 +85,12 @@ class BankProblemService:
     def __init__(
         self,
         bank_repo: BankProblemRepository | None = None,
-        spec_repo: GradingSpecRepository | None = None,
         asset_repo: BankProblemAssetRepository | None = None,
         problem_repo: ProblemConfigRepositoryPort | None = None,
         access_port: CourseAccessPort | None = None,
         manifest_port: ProblemBundleManifestPort | None = None,
     ) -> None:
         self._bank_repo = bank_repo if bank_repo is not None else BankProblemRepository()
-        self._spec_repo = spec_repo if spec_repo is not None else GradingSpecRepository()
         self._asset_repo = asset_repo if asset_repo is not None else BankProblemAssetRepository()
         self._problem_repo: ProblemConfigRepositoryPort = (
             problem_repo if problem_repo is not None else ProblemConfigRepository()
@@ -266,7 +263,7 @@ class BankProblemService:
         if not self._can_edit_bank(user, bank):
             raise PermissionDeniedError(
                 "Only the bank problem owner or global staff may edit this canonical problem. "
-                "Use Grading Override or Fork on your course unit instead.",
+                "Fork this problem into an independent copy instead.",
                 details={"bank_problem_id": bank_problem_id},
             )
         return bank
@@ -274,7 +271,7 @@ class BankProblemService:
     def get_bank_problem(self, user: UserLike, bank_problem_id: int) -> BankProblemDTO:
         bank = self.require_readable_bank_problem(user, bank_problem_id, include_details=True)
         if self._manifest_port is not None:
-            plan = self._manifest_port.get_grading_plan_for_spec(bank.default_grading_spec)
+            plan = self._manifest_port.get_grading_plan_for_bank(bank)
             bank = _attach_bank_grading_plan(bank, plan)
         return bank
 
@@ -289,8 +286,8 @@ class BankProblemService:
         bank = self.require_readable_bank_problem(user, bank_problem_id, include_details=False)
         if self._manifest_port is None:
             return AutoPopulatePlanDTO()
-        return self._manifest_port.auto_populate_plan_for_spec(
-            bank.default_grading_spec,
+        return self._manifest_port.auto_populate_plan_for_bank(
+            bank,
             grading_type=grading_type,
             scoring_style=scoring_style,
         )
@@ -337,78 +334,95 @@ class BankProblemService:
             updates["statement_source"] = norm_src
             updates["statement_html"] = rendered_html
 
-        spec_update = dto.default_grading_spec
+        normalized_dto = dto
         grading_plan = dto.grading_plan
         if grading_plan is not None and is_set(grading_plan.custom_scorer_file):
             scorer_path = grading_plan.custom_scorer_file.strip()
             if scorer_path:
-                if spec_update is not None and is_set(spec_update.checker_type):
-                    if spec_update.checker_type != CheckerType.CUSTOM_SCORER.value:
+                if is_set(normalized_dto.checker_type):
+                    if normalized_dto.checker_type != CheckerType.CUSTOM_SCORER.value:
                         raise InvalidPayloadError(
                             "checker_type must be CUSTOM_SCORER when custom_scorer_file is set.",
                             details={"field": "checker_type"},
                         )
-                elif spec_update is not None:
-                    spec_update = replace(
-                        spec_update,
-                        checker_type=CheckerType.CUSTOM_SCORER.value,
-                    )
                 else:
-                    spec_update = UpdateGradingSpecDTO(
+                    normalized_dto = replace(
+                        normalized_dto,
                         checker_type=CheckerType.CUSTOM_SCORER.value,
                     )
 
-        if spec_update is not None and spec_update.provided_changes():
+        grading_keys = (
+            "grading_type",
+            "scoring_style",
+            "checker_type",
+            "float_epsilon",
+            "time_limit_ms",
+            "memory_limit_kb",
+            "allowed_languages",
+            "starter_code",
+        )
+        has_grading_changes = any(is_set(getattr(normalized_dto, key)) for key in grading_keys)
+        if has_grading_changes:
             max_source_bytes = int(
                 getattr(settings, "REEJUDGE_MAX_SOURCE_BYTES", DEFAULT_MAX_SOURCE_BYTES)
             )
-            cur_spec = current.default_grading_spec
             eff_checker = (
-                spec_update.checker_type
-                if is_set(spec_update.checker_type)
-                else cur_spec.checker_type
+                normalized_dto.checker_type
+                if is_set(normalized_dto.checker_type)
+                else current.checker_type
             )
             eff_eps = (
-                spec_update.float_epsilon
-                if is_set(spec_update.float_epsilon)
-                else cur_spec.float_epsilon
+                normalized_dto.float_epsilon
+                if is_set(normalized_dto.float_epsilon)
+                else current.float_epsilon
             )
-            if is_set(spec_update.starter_code):
+            if is_set(normalized_dto.starter_code):
                 normalized_starter = validate_and_normalize_starter_code(
-                    spec_update.starter_code,
+                    normalized_dto.starter_code,
                     max_source_bytes=max_source_bytes,
                 )
-                spec_update = replace(spec_update, starter_code=normalized_starter)
+                normalized_dto = replace(normalized_dto, starter_code=normalized_starter)
             validate_grading_spec_values(
-                grading_type=spec_update.grading_type if is_set(spec_update.grading_type) else None,
-                scoring_style=(
-                    spec_update.scoring_style if is_set(spec_update.scoring_style) else None
+                grading_type=(
+                    normalized_dto.grading_type if is_set(normalized_dto.grading_type) else None
                 ),
-                checker_type=spec_update.checker_type if is_set(spec_update.checker_type) else None,
+                scoring_style=(
+                    normalized_dto.scoring_style if is_set(normalized_dto.scoring_style) else None
+                ),
+                checker_type=(
+                    normalized_dto.checker_type if is_set(normalized_dto.checker_type) else None
+                ),
                 effective_checker_type=eff_checker,
                 float_epsilon=(
-                    spec_update.float_epsilon if is_set(spec_update.float_epsilon) else None
+                    normalized_dto.float_epsilon if is_set(normalized_dto.float_epsilon) else None
                 ),
-                has_float_epsilon=is_set(spec_update.float_epsilon),
+                has_float_epsilon=is_set(normalized_dto.float_epsilon),
                 effective_float_epsilon=eff_eps,
                 time_limit_ms=(
-                    spec_update.time_limit_ms if is_set(spec_update.time_limit_ms) else None
+                    normalized_dto.time_limit_ms if is_set(normalized_dto.time_limit_ms) else None
                 ),
                 memory_limit_kb=(
-                    spec_update.memory_limit_kb if is_set(spec_update.memory_limit_kb) else None
+                    normalized_dto.memory_limit_kb
+                    if is_set(normalized_dto.memory_limit_kb)
+                    else None
                 ),
                 allowed_languages=(
-                    spec_update.allowed_languages if is_set(spec_update.allowed_languages) else None
+                    normalized_dto.allowed_languages
+                    if is_set(normalized_dto.allowed_languages)
+                    else None
                 ),
-                starter_code=spec_update.starter_code if is_set(spec_update.starter_code) else None,
+                starter_code=(
+                    normalized_dto.starter_code if is_set(normalized_dto.starter_code) else None
+                ),
                 max_source_bytes=max_source_bytes,
             )
+            for key in grading_keys:
+                val = getattr(normalized_dto, key)
+                if is_set(val):
+                    updates[key] = val
 
-        with transaction.atomic():
-            if updates:
-                self._bank_repo.update_fields(bank_problem_id, updates)
-            if spec_update is not None and spec_update.provided_changes():
-                self._spec_repo.update_spec(current.default_grading_spec.id, spec_update)
+        if updates:
+            self._bank_repo.update_fields(bank_problem_id, updates)
 
         refreshed = self._bank_repo.get_by_id(
             bank_problem_id,
@@ -419,8 +433,8 @@ class BankProblemService:
         assert refreshed is not None
         if self._manifest_port is not None:
             if grading_plan is not None and grading_plan.has_any():
-                active_id, applied_plan = self._manifest_port.apply_grading_plan_for_spec(
-                    refreshed.default_grading_spec,
+                active_id, applied_plan = self._manifest_port.apply_grading_plan_for_bank(
+                    refreshed,
                     grading_plan,
                     actor_user_id=int(user.id or 0),
                 )
@@ -430,27 +444,13 @@ class BankProblemService:
                     active_bundle_id=active_id,
                 )
             else:
-                plan = self._manifest_port.get_grading_plan_for_spec(refreshed.default_grading_spec)
+                plan = self._manifest_port.get_grading_plan_for_bank(refreshed)
                 refreshed = _attach_bank_grading_plan(refreshed, plan)
         return refreshed
 
     def delete_bank_problem(self, user: UserLike, bank_problem_id: int) -> None:
-        current = self._bank_repo.get_by_id(
-            bank_problem_id,
-            actor_user_id=int(user.id or 0),
-            is_global_staff=_is_global_staff(user),
-            include_details=False,
-        )
-        if current is None:
-            raise ResourceNotFoundError(
-                "Bank problem not found.",
-                details={"bank_problem_id": bank_problem_id},
-            )
-        if not self._can_edit_bank(user, current):
-            raise PermissionDeniedError(
-                "Only the bank problem owner or global staff may delete this bank problem.",
-                details={"bank_problem_id": bank_problem_id},
-            )
+        current = self.require_editable_bank_problem(user, bank_problem_id)
+        del current
         placement_count = self._bank_repo.count_placements(bank_problem_id)
         if placement_count > 0:
             raise ConflictError(
@@ -472,76 +472,28 @@ class BankProblemService:
         normalized_source, rendered_html = render_statement(statement_format, statement_source)
         return statement_format.strip().upper(), normalized_source, rendered_html
 
-    def attach_placement_to_bank_problem(
+    def fork_bank_problem(
         self,
         user: UserLike,
-        problem_id: int,
-        *,
-        bank_problem_id: int | None = None,
-        source_placement_id: int | None = None,
-        reset_override: bool = True,
-    ) -> ProblemConfigDTO:
-        placement = self._problem_repo.get_by_id(problem_id)
-        if placement is None:
-            raise ResourceNotFoundError(
-                "Problem placement not found.",
-                details={"problem_id": problem_id},
-            )
-        if bank_problem_id is None and source_placement_id is None:
-            raise InvalidPayloadError(
-                "Either bank_problem_id or source_placement_id is required.",
-                details={"fields": ["bank_problem_id", "source_placement_id"]},
-            )
-
-        target_root_id = bank_problem_id
-        if target_root_id is None and source_placement_id is not None:
-            source_placement = self._problem_repo.get_by_id(source_placement_id)
-            if source_placement is None:
-                raise ResourceNotFoundError(
-                    "Source problem placement not found.",
-                    details={"source_placement_id": source_placement_id},
-                )
-            if not self._access_port.is_course_staff(user, source_placement.course_id):
-                raise PermissionDeniedError(
-                    "You do not have course staff access to the source placement.",
-                    details={"source_placement_id": source_placement_id},
-                )
-            target_root_id = source_placement.bank_problem_id
-
-        assert target_root_id is not None
-        target_bank = self.get_bank_problem(user, target_root_id)
-        updated = self._problem_repo.attach_to_bank_problem(
-            problem_id,
-            target_bank.id,
-            reset_override=reset_override,
-        )
-        assert updated is not None
-        return updated
-
-    def fork_placement_bank_problem(
-        self,
-        user: UserLike,
-        problem_id: int,
+        source_bank_problem_id: int,
         *,
         title: str | None = None,
         slug: str | None = None,
-    ) -> ProblemConfigDTO:
-        placement = self._problem_repo.get_by_id(problem_id)
-        if placement is None:
-            raise ResourceNotFoundError(
-                "Problem placement not found.",
-                details={"problem_id": problem_id},
-            )
-        source_bank = self._bank_repo.get_by_id(
-            placement.bank_problem_id,
-            actor_user_id=int(user.id or 0),
-            is_global_staff=_is_global_staff(user),
+        visibility: str | None = None,
+    ) -> BankProblemDTO:
+        source_bank = self.require_readable_bank_problem(
+            user,
+            source_bank_problem_id,
             include_details=False,
         )
-        if source_bank is None:
-            raise ResourceNotFoundError(
-                "Canonical bank problem not found.",
-                details={"bank_problem_id": placement.bank_problem_id},
+        resolved_visibility = visibility or source_bank.visibility
+        if resolved_visibility not in {v.value for v in BankProblemVisibility}:
+            raise InvalidPayloadError(
+                "Invalid visibility value.",
+                details={
+                    "field": "visibility",
+                    "allowed": [v.value for v in BankProblemVisibility],
+                },
             )
 
         actor_id = int(user.id or 0)
@@ -549,12 +501,6 @@ class BankProblemService:
         new_slug = (slug or "").strip() or f"{source_bank.slug}-fork"
 
         with transaction.atomic():
-            cloned_spec = self._spec_repo.clone_spec(
-                placement.effective_grading_spec_id,
-                label="Default",
-                actor_user_id=actor_id,
-            )
-            assert cloned_spec is not None
             forked_bank = self._bank_repo.create_bank_problem(
                 CreateBankProblemDTO(
                     slug=new_slug,
@@ -562,11 +508,18 @@ class BankProblemService:
                     owner_user_id=actor_id,
                     statement_format=source_bank.statement_format,
                     statement_source=source_bank.statement_source,
-                    visibility=source_bank.visibility,
+                    visibility=resolved_visibility,
+                    grading_type=source_bank.grading_type,
+                    scoring_style=source_bank.scoring_style,
+                    checker_type=source_bank.checker_type,
+                    float_epsilon=source_bank.float_epsilon,
+                    time_limit_ms=source_bank.time_limit_ms,
+                    memory_limit_kb=source_bank.memory_limit_kb,
+                    allowed_languages=source_bank.allowed_languages,
+                    starter_code=dict(source_bank.starter_code),
                 ),
                 normalized_source=source_bank.statement_source,
                 rendered_html=source_bank.statement_html,
-                existing_grading_spec_id=cloned_spec.id,
                 forked_from_id=source_bank.id,
             )
             self._asset_repo.clone_assets_to_bank_problem(
@@ -595,20 +548,34 @@ class BankProblemService:
                         "statement_html": rewritten_html,
                     },
                 )
-            updated = self._problem_repo.attach_to_bank_problem(
-                problem_id,
-                forked_bank.id,
-                reset_override=True,
+            self._bank_repo.clone_active_bundle(
+                source_bank_problem_id=source_bank.id,
+                target_bank_problem_id=forked_bank.id,
+                actor_user_id=actor_id,
             )
-        assert updated is not None
-        return updated
 
-    def create_grading_override(
+        reloaded = self._bank_repo.get_by_id(
+            forked_bank.id,
+            actor_user_id=actor_id,
+            is_global_staff=_is_global_staff(user),
+            include_details=True,
+        )
+        assert reloaded is not None
+        if self._manifest_port is not None:
+            plan = self._manifest_port.get_grading_plan_for_bank(reloaded)
+            reloaded = _attach_bank_grading_plan(reloaded, plan)
+        return reloaded
+
+    def attach_placement_to_bank_problem(
         self,
+        user: UserLike,
         problem_id: int,
         *,
-        actor_user_id: int = 0,
-        label: str = "",
+        bank_problem_id: int | None = None,
+        source_placement_id: int | None = None,
+        mode: str = AttachBankProblemMode.LINK.value,
+        title: str | None = None,
+        slug: str | None = None,
     ) -> ProblemConfigDTO:
         placement = self._problem_repo.get_by_id(problem_id)
         if placement is None:
@@ -616,28 +583,69 @@ class BankProblemService:
                 "Problem placement not found.",
                 details={"problem_id": problem_id},
             )
-        if placement.is_grading_overridden:
-            return placement
+        if bank_problem_id is None and source_placement_id is None:
+            raise InvalidPayloadError(
+                "Either bank_problem_id or source_placement_id is required.",
+                details={"fields": ["bank_problem_id", "source_placement_id"]},
+            )
+        if mode not in {m.value for m in AttachBankProblemMode}:
+            raise InvalidPayloadError(
+                "Invalid attach mode.",
+                details={"field": "mode", "allowed": [m.value for m in AttachBankProblemMode]},
+            )
 
-        cloned_spec = self._spec_repo.clone_spec(
-            placement.default_grading_spec_id,
-            label=label.strip() or f"Override for placement #{placement.id}",
-            actor_user_id=actor_user_id,
-        )
-        assert cloned_spec is not None
-        updated = self._problem_repo.set_grading_spec_override(problem_id, cloned_spec.id)
+        target_root_id = bank_problem_id
+        if target_root_id is None and source_placement_id is not None:
+            source_placement = self._problem_repo.get_by_id(source_placement_id)
+            if source_placement is None:
+                raise ResourceNotFoundError(
+                    "Source problem placement not found.",
+                    details={"source_placement_id": source_placement_id},
+                )
+            if not self._access_port.is_course_staff(user, source_placement.course_id):
+                raise PermissionDeniedError(
+                    "You do not have course staff access to the source placement.",
+                    details={"source_placement_id": source_placement_id},
+                )
+            target_root_id = source_placement.bank_problem_id
+
+        assert target_root_id is not None
+        if mode == AttachBankProblemMode.FORK.value:
+            forked = self.fork_bank_problem(
+                user,
+                target_root_id,
+                title=title,
+                slug=slug,
+            )
+            target_bank_id = forked.id
+        else:
+            target_bank = self.require_readable_bank_problem(user, target_root_id)
+            target_bank_id = target_bank.id
+
+        updated = self._problem_repo.attach_to_bank_problem(problem_id, target_bank_id)
         assert updated is not None
         return updated
 
-    def reset_grading_override(self, problem_id: int) -> ProblemConfigDTO:
+    def fork_placement_bank_problem(
+        self,
+        user: UserLike,
+        problem_id: int,
+        *,
+        title: str | None = None,
+        slug: str | None = None,
+    ) -> ProblemConfigDTO:
         placement = self._problem_repo.get_by_id(problem_id)
         if placement is None:
             raise ResourceNotFoundError(
                 "Problem placement not found.",
                 details={"problem_id": problem_id},
             )
-        if not placement.is_grading_overridden:
-            return placement
-        updated = self._problem_repo.set_grading_spec_override(problem_id, None)
+        forked = self.fork_bank_problem(
+            user,
+            placement.bank_problem_id,
+            title=title,
+            slug=slug,
+        )
+        updated = self._problem_repo.attach_to_bank_problem(problem_id, forked.id)
         assert updated is not None
         return updated

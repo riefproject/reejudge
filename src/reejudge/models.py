@@ -11,7 +11,6 @@ from reejudge.modules.grading.models import GradingRun, GradingTelemetry, UserPr
 from reejudge.modules.problems.models import (
     BankProblem,
     BankProblemAsset,
-    GradingSpec,
     ProblemConfig,
 )
 from reejudge.modules.submissions.models import (
@@ -30,7 +29,6 @@ __all__ = [
     "ContestVirtualSession",
     "CustomRun",
     "GradingRun",
-    "GradingSpec",
     "GradingTelemetry",
     "ProblemConfig",
     "Submission",

@@ -103,12 +103,12 @@ def test_editor_state_api_priorities_user_isolation_and_masking() -> None:
     assert empty_body["starter_code"] == {}
 
     # 3) Starter code configured -> STARTER_CODE.
-    spec = problem.effective_grading_spec
-    spec.starter_code = {
+    bank = problem.bank_problem
+    bank.starter_code = {
         "CPP20": "// cpp starter\n",
         "PY312": "# py starter\n",
     }
-    spec.save(update_fields=["starter_code"])
+    bank.save(update_fields=["starter_code"])
     starter_resp = client.get(url)
     assert starter_resp.status_code == 200
     starter_body = starter_resp.json()

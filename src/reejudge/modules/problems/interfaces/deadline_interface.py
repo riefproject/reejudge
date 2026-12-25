@@ -69,16 +69,8 @@ class ProblemConfigRepositoryPort(Protocol):
         self,
         problem_id: int,
         bank_problem_id: int,
-        *,
-        reset_override: bool = True,
-    ) -> ProblemConfigDTO | None: ...
-
-    def set_grading_spec_override(
-        self,
-        problem_id: int,
-        grading_spec_id: int | None,
     ) -> ProblemConfigDTO | None: ...
 
     def set_active_bundle(self, problem_id: int, bundle_id: int) -> None: ...
 
-    def set_active_bundle_for_spec(self, grading_spec_id: int, bundle_id: int) -> None: ...
+    def set_active_bundle_for_bank(self, bank_problem_id: int, bundle_id: int) -> None: ...

@@ -249,7 +249,6 @@ class SubmissionQueryService:
             starter_code=problem.starter_code,
             latest_submissions=latest_by_lang,
             bank_problem_id=problem.bank_problem_id,
-            is_grading_overridden=problem.is_grading_overridden,
             time_limit_ms=problem.time_limit_ms,
             memory_limit_kb=problem.memory_limit_kb,
             statement_format=problem.statement_format,

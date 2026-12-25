@@ -332,9 +332,9 @@ class GradingResultProcessor:
                 verification_log=log_text,
             )
             if bundle is not None and passed:
-                if bundle.grading_spec_id > 0:
-                    self._problem_repo.set_active_bundle_for_spec(
-                        bundle.grading_spec_id,
+                if bundle.bank_problem_id > 0:
+                    self._problem_repo.set_active_bundle_for_bank(
+                        bundle.bank_problem_id,
                         bundle.id,
                     )
                 else:

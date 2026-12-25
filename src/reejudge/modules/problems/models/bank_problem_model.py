@@ -2,9 +2,20 @@ from __future__ import annotations
 
 from django.db import models
 
-from reejudge.core.enums import BankProblemVisibility, StatementFormat
+from reejudge.core.enums import (
+    BankProblemVisibility,
+    CheckerType,
+    LanguageCode,
+    ProblemGradingType,
+    ScoringStyle,
+    StatementFormat,
+)
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.problems.builders.bank_problem_builder import BankProblemQuerySet
+
+
+def default_allowed_languages() -> list[str]:
+    return [LanguageCode.C.value, LanguageCode.CPP20.value, LanguageCode.PY312.value]
 
 
 class BankProblem(models.Model):
@@ -17,11 +28,33 @@ class BankProblem(models.Model):
     )
     statement_source = models.TextField(default="", blank=True)
     statement_html = models.TextField(default="", blank=True)
-    default_grading_spec = models.OneToOneField(
-        "reejudge.GradingSpec",
-        on_delete=models.PROTECT,
-        related_name="default_for_bank_problem",
+    active_bundle = models.ForeignKey(
+        "reejudge.TestcaseBundle",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
     )
+    grading_type = models.CharField(
+        max_length=16,
+        choices=[(t.value, t.value) for t in ProblemGradingType],
+        default=ProblemGradingType.BATCH.value,
+    )
+    scoring_style = models.CharField(
+        max_length=16,
+        choices=[(s.value, s.value) for s in ScoringStyle],
+        default=ScoringStyle.IOI.value,
+    )
+    checker_type = models.CharField(
+        max_length=24,
+        choices=[(c.value, c.value) for c in CheckerType],
+        default=CheckerType.DIFF.value,
+    )
+    float_epsilon = models.FloatField(null=True, blank=True)
+    time_limit_ms = models.IntegerField(default=2000)
+    memory_limit_kb = models.IntegerField(default=262144)
+    allowed_languages = models.JSONField(default=default_allowed_languages)
+    starter_code = models.JSONField(default=dict, blank=True)
     forked_from = models.ForeignKey(
         "self",
         null=True,
@@ -44,3 +77,6 @@ class BankProblem(models.Model):
     class Meta:
         app_label = "reejudge"
         db_table = "oj_bank_problem"
+
+
+__all__ = ["BankProblem", "default_allowed_languages"]

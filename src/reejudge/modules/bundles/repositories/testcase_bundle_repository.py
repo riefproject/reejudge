@@ -8,7 +8,7 @@ def _to_dto(instance: TestcaseBundle, *, problem_id: int = 0) -> BundleDTO:
     return BundleDTO(
         id=instance.id,
         problem_id=problem_id,
-        grading_spec_id=instance.grading_spec_id,
+        bank_problem_id=instance.bank_problem_id,
         sha256=instance.sha256,
         storage_path=instance.storage_path,
         archive_size_bytes=instance.archive_size_bytes,
@@ -27,9 +27,9 @@ class TestcaseBundleRepository:
         instance = TestcaseBundle.objects.filter(id=bundle_id).first()
         return _to_dto(instance) if instance is not None else None
 
-    def get_by_spec_and_sha256(self, grading_spec_id: int, sha256: str) -> BundleDTO | None:
-        instance = TestcaseBundle.objects.by_grading_spec_and_sha256(
-            grading_spec_id,
+    def get_by_bank_and_sha256(self, bank_problem_id: int, sha256: str) -> BundleDTO | None:
+        instance = TestcaseBundle.objects.by_bank_problem_and_sha256(
+            bank_problem_id,
             sha256,
         ).first()
         return _to_dto(instance) if instance is not None else None
@@ -43,9 +43,9 @@ class TestcaseBundleRepository:
         return _to_dto(instance) if instance is not None else None
 
     def create_bundle(self, dto: CreateBundleRecordDTO) -> BundleDTO:
-        if dto.grading_spec_id > 0:
+        if dto.bank_problem_id > 0:
             instance = TestcaseBundle.objects.create(
-                grading_spec_id=dto.grading_spec_id,
+                bank_problem_id=dto.bank_problem_id,
                 sha256=dto.sha256.lower(),
                 storage_path=dto.storage_path,
                 archive_size_bytes=dto.archive_size_bytes,
@@ -71,8 +71,8 @@ class TestcaseBundleRepository:
             )
         return _to_dto(instance, problem_id=dto.problem_id)
 
-    def list_for_spec(self, grading_spec_id: int) -> list[BundleDTO]:
-        queryset = TestcaseBundle.objects.for_grading_spec(grading_spec_id).order_by(
+    def list_for_bank(self, bank_problem_id: int) -> list[BundleDTO]:
+        queryset = TestcaseBundle.objects.for_bank_problem(bank_problem_id).order_by(
             "-created_at", "-id"
         )
         return [_to_dto(item) for item in queryset]

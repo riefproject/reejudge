@@ -5,6 +5,7 @@ from typing import Any
 from rest_framework import serializers
 
 from reejudge.core.enums import (
+    AttachBankProblemMode,
     BankProblemVisibility,
     CheckerType,
     ProblemGradingType,
@@ -17,7 +18,6 @@ from reejudge.modules.problems.controllers.requests.problem_config_request impor
 from reejudge.modules.problems.dtos.bank_problem_dto import (
     CreateBankProblemDTO,
     UpdateBankProblemDTO,
-    UpdateGradingSpecDTO,
 )
 from reejudge.modules.problems.dtos.problem_config_dto import (
     GradingTestCasePlanDTO,
@@ -158,26 +158,12 @@ class UpdateBankProblemRequestSerializer(serializers.Serializer):
     def to_dto(self) -> UpdateBankProblemDTO:
         data: dict[str, Any] = dict(self.validated_data)
         bank_kwargs: dict[str, Any] = {}
-        spec_kwargs: dict[str, Any] = {}
         plan_kwargs: dict[str, Any] = {}
-        spec_keys = {
-            "grading_type",
-            "scoring_style",
-            "checker_type",
-            "float_epsilon",
-            "time_limit_ms",
-            "memory_limit_kb",
-            "allowed_languages",
-            "starter_code",
-        }
         for key, value in data.items():
-            if key in spec_keys:
-                if key == "allowed_languages":
-                    spec_kwargs[key] = tuple(dict.fromkeys(value))
-                elif key == "starter_code":
-                    spec_kwargs[key] = dict(value)
-                else:
-                    spec_kwargs[key] = value
+            if key == "allowed_languages":
+                bank_kwargs[key] = tuple(dict.fromkeys(value))
+            elif key == "starter_code":
+                bank_kwargs[key] = dict(value)
             elif key == "test_data":
                 plan_kwargs["test_data"] = tuple(
                     GradingTestGroupPlanDTO(
@@ -199,8 +185,6 @@ class UpdateBankProblemRequestSerializer(serializers.Serializer):
                 plan_kwargs[key] = str(value).strip()
             else:
                 bank_kwargs[key] = value
-        if spec_kwargs:
-            bank_kwargs["default_grading_spec"] = UpdateGradingSpecDTO(**spec_kwargs)
         if plan_kwargs:
             bank_kwargs["grading_plan"] = UpdateGradingPlanDTO(**plan_kwargs)
         return UpdateBankProblemDTO(**bank_kwargs)
@@ -225,13 +209,23 @@ class UploadBankProblemAssetRequestSerializer(serializers.Serializer):
 class AttachBankProblemRequestSerializer(serializers.Serializer):
     bank_problem_id = serializers.IntegerField(required=False, min_value=1)
     source_placement_id = serializers.IntegerField(required=False, min_value=1)
-    reset_override = serializers.BooleanField(required=False, default=True)
+    mode = serializers.ChoiceField(
+        choices=[item.value for item in AttachBankProblemMode],
+        required=False,
+        default=AttachBankProblemMode.LINK.value,
+        help_text=(
+            "LINK shares the exact same canonical bank problem across units; "
+            "FORK creates an independent copy (forked_from = target) and attaches this unit to it."
+        ),
+    )
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
 
 
 class ForkBankProblemRequestSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
-
-
-class CreateGradingOverrideRequestSerializer(serializers.Serializer):
-    label = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
+    visibility = serializers.ChoiceField(
+        choices=[item.value for item in BankProblemVisibility],
+        required=False,
+    )

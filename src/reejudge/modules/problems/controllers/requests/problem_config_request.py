@@ -92,10 +92,10 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
         choices=[item.value for item in GradingEditScope],
         required=False,
         help_text=(
-            "Controls how grading edits on a shared canonical bank problem are applied: "
-            "AUTO (reject with 409 if shared and not overridden), "
-            "OVERRIDE_PLACEMENT (auto-create unit override), or "
-            "UPDATE_BANK_DEFAULT (update bank default, owner/global staff only)."
+            "Controls how problem-level edits on a shared canonical bank problem are applied: "
+            "AUTO (reject with 409 SHARED_PROBLEM_FORK_REQUIRED if shared across multiple units), "
+            "or UPDATE_BANK (update the shared canonical bank problem for all linked units; "
+            "owner/global staff only)."
         ),
     )
     mode = serializers.ChoiceField(

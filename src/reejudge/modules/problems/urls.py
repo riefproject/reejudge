@@ -7,13 +7,13 @@ from reejudge.modules.problems.controllers import (
     AdminBankProblemAssetsController,
     AdminBankProblemAutoPopulateController,
     AdminBankProblemDetailController,
+    AdminBankProblemForkController,
     AdminBankProblemsController,
     AdminCourseProblemsController,
     AdminCourseProblemsSyncController,
     AdminMyProblemsController,
     AdminPlacementAttachBankProblemController,
     AdminPlacementForkBankProblemController,
-    AdminPlacementGradingOverrideController,
     AdminProblemAutoPopulateController,
     AdminProblemConfigController,
     AdminStatementPreviewController,
@@ -46,6 +46,11 @@ urlpatterns = [
         "admin/bank-problems/<int:bank_problem_id>/",
         AdminBankProblemDetailController.as_view(),
         name="reejudge-admin-bank-problem-detail",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/fork/",
+        AdminBankProblemForkController.as_view(),
+        name="reejudge-admin-bank-problem-fork",
     ),
     path(
         "admin/bank-problems/<int:bank_problem_id>/auto-populate/",
@@ -96,10 +101,5 @@ urlpatterns = [
         "admin/problems/<int:problem_id>/fork-bank-problem/",
         AdminPlacementForkBankProblemController.as_view(),
         name="reejudge-admin-problem-fork-bank-problem",
-    ),
-    path(
-        "admin/problems/<int:problem_id>/grading-override/",
-        AdminPlacementGradingOverrideController.as_view(),
-        name="reejudge-admin-problem-grading-override",
     ),
 ]

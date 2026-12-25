@@ -20,50 +20,12 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
 
 
 @dataclass(frozen=True, slots=True)
-class GradingSpecDTO:
-    id: int
-    label: str
-    active_bundle_id: int | None
-    grading_type: str
-    scoring_style: str
-    checker_type: str
-    float_epsilon: float | None
-    time_limit_ms: int
-    memory_limit_kb: int
-    allowed_languages: tuple[str, ...]
-    starter_code: dict[str, str]
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class UpdateGradingSpecDTO:
-    label: MaybeUnset[str] = UNSET
-    grading_type: MaybeUnset[str] = UNSET
-    scoring_style: MaybeUnset[str] = UNSET
-    checker_type: MaybeUnset[str] = UNSET
-    float_epsilon: MaybeUnset[float | None] = UNSET
-    time_limit_ms: MaybeUnset[int] = UNSET
-    memory_limit_kb: MaybeUnset[int] = UNSET
-    allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
-    starter_code: MaybeUnset[dict[str, str]] = UNSET
-
-    def provided_changes(self) -> dict[str, object]:
-        return {
-            item.name: value
-            for item in fields(self)
-            if (value := getattr(self, item.name)) is not UNSET
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class BankProblemPlacementSummaryDTO:
     problem_id: int
     usage_key: str
     course_id: str
     chapter: str
     title: str
-    is_grading_overridden: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,13 +56,22 @@ class BankProblemDTO:
     statement_format: str
     statement_source: str
     statement_html: str
-    default_grading_spec: GradingSpecDTO
+    active_bundle_id: int | None
+    grading_type: str
+    scoring_style: str
+    checker_type: str
+    float_epsilon: float | None
+    time_limit_ms: int
+    memory_limit_kb: int
+    allowed_languages: tuple[str, ...]
+    starter_code: dict[str, str]
     forked_from_id: int | None
     owner_user_id: int
     visibility: str
     placement_count: int
     created_at: datetime
     updated_at: datetime
+    forked_from_title: str | None = None
     placements: tuple[BankProblemPlacementSummaryDTO, ...] = ()
     assets: tuple[BankProblemAssetDTO, ...] = ()
     can_edit: bool = False
@@ -129,6 +100,7 @@ class BankProblemListItemDTO:
     can_edit: bool
     created_at: datetime
     updated_at: datetime
+    forked_from_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,5 +144,19 @@ class UpdateBankProblemDTO:
     statement_format: MaybeUnset[str] = UNSET
     statement_source: MaybeUnset[str] = UNSET
     visibility: MaybeUnset[str] = UNSET
-    default_grading_spec: UpdateGradingSpecDTO | None = None
+    grading_type: MaybeUnset[str] = UNSET
+    scoring_style: MaybeUnset[str] = UNSET
+    checker_type: MaybeUnset[str] = UNSET
+    float_epsilon: MaybeUnset[float | None] = UNSET
+    time_limit_ms: MaybeUnset[int] = UNSET
+    memory_limit_kb: MaybeUnset[int] = UNSET
+    allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
+    starter_code: MaybeUnset[dict[str, str]] = UNSET
     grading_plan: UpdateGradingPlanDTO | None = None
+
+    def provided_changes(self) -> dict[str, object]:
+        return {
+            item.name: value
+            for item in fields(self)
+            if item.name != "grading_plan" and (value := getattr(self, item.name)) is not UNSET
+        }

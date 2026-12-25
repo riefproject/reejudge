@@ -9,8 +9,8 @@ from reejudge.core.enums import BankProblemVisibility
 
 
 class BankProblemQuerySet(models.QuerySet):
-    def with_default_spec(self) -> Self:
-        return self.select_related("default_grading_spec", "default_grading_spec__active_bundle")
+    def with_relations(self) -> Self:
+        return self.select_related("active_bundle", "forked_from")
 
     def with_placement_counts(self) -> Self:
         return self.annotate(placement_count=Count("placements", distinct=True))
@@ -43,11 +43,11 @@ class BankProblemQuerySet(models.QuerySet):
         if visibility:
             qs = qs.filter(visibility=visibility)
         if grading_type:
-            qs = qs.filter(default_grading_spec__grading_type=grading_type)
+            qs = qs.filter(grading_type=grading_type)
         if owner_user_id is not None:
             qs = qs.filter(owner_user_id=owner_user_id)
         if has_active_bundle is not None:
-            qs = qs.filter(default_grading_spec__active_bundle_id__isnull=not has_active_bundle)
+            qs = qs.filter(active_bundle_id__isnull=not has_active_bundle)
         if search:
             query = Q(title__icontains=search) | Q(slug__icontains=search)
             if search.isdigit():

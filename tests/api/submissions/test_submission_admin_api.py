@@ -80,9 +80,9 @@ def test_admin_course_submissions_rejudge_and_cleanup_command(
         manifest_json={"schema_version": 1, "mode": "BATCH", "subtasks": [], "test_groups": []},
         uploaded_by_user_id=staff.id,
     )
-    spec = problem.effective_grading_spec
-    spec.active_bundle = bundle
-    spec.save(update_fields=["active_bundle"])
+    bank = problem.bank_problem
+    bank.active_bundle = bundle
+    bank.save(update_fields=["active_bundle"])
 
     out = SubmissionRepository().create_official_submission_with_run(
         problem_id=problem.id,

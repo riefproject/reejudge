@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from reejudge.core.enums import AttachBankProblemMode
 from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff
 from reejudge.core.views import ReejudgeAPIView
@@ -18,7 +19,6 @@ from reejudge.modules.problems.controllers.requests import (
     AttachBankProblemRequestSerializer,
     AutoPopulateRequestSerializer,
     CreateBankProblemRequestSerializer,
-    CreateGradingOverrideRequestSerializer,
     ForkBankProblemRequestSerializer,
     PreviewStatementRequestSerializer,
     UpdateBankProblemRequestSerializer,
@@ -44,7 +44,7 @@ _BANK_SORT_FIELDS: dict[str, str] = {
     "title": "title",
     "slug": "slug",
     "visibility": "visibility",
-    "grading_type": "default_grading_spec__grading_type",
+    "grading_type": "grading_type",
     "placement_count": "placement_count",
     "created_at": "created_at",
     "updated_at": "updated_at",
@@ -116,7 +116,7 @@ class AdminBankProblemsController(ReejudgeAPIView):
         summary="Create a new canonical problem in the Problem Bank",
         description=(
             "Creates an independent BankProblem with dual HTML/Markdown sanitized statement "
-            "and a default GradingSpec."
+            "and grading configuration."
         ),
         request=CreateBankProblemRequestSerializer,
         responses={
@@ -153,7 +153,7 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
     @extend_schema(
         operation_id="admin_bank_problems_retrieve",
         tags=["Admin Problem Bank"],
-        summary="Get canonical bank problem detail including placements and assets",
+        summary="Get canonical bank problem detail including placements, assets, and grading plan",
         responses={
             200: BankProblemDetailResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -170,7 +170,7 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
 
     @extend_schema(
         tags=["Admin Problem Bank"],
-        summary="Update canonical bank problem statement or default grading spec",
+        summary="Update canonical bank problem statement, grading config, or grading plan",
         description="Restricted to the problem owner or global staff.",
         request=UpdateBankProblemRequestSerializer,
         responses={
@@ -209,6 +209,51 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
     def delete(self, request: Request, bank_problem_id: int) -> Response:
         self._service.delete_bank_problem(request.user, bank_problem_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminBankProblemForkController(ReejudgeAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def __init__(self, service: BankProblemService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = (
+            service
+            if service is not None
+            else BankProblemService(manifest_port=BundleManifestPlanAdapter())
+        )
+
+    @extend_schema(
+        operation_id="admin_bank_problems_fork_create",
+        tags=["Admin Problem Bank"],
+        summary="Fork a canonical bank problem into a new independent problem",
+        description=(
+            "Creates a fully independent BankProblem copy (forked_from = source) cloning "
+            "statement, image assets, grading configuration, starter code, and active bundle "
+            "reference. Subsequent edits to either problem never affect the other."
+        ),
+        request=ForkBankProblemRequestSerializer,
+        responses={
+            201: BankProblemDetailResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, bank_problem_id: int) -> Response:
+        serializer = ForkBankProblemRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        forked = self._service.fork_bank_problem(
+            request.user,
+            bank_problem_id,
+            title=serializer.validated_data.get("title"),
+            slug=serializer.validated_data.get("slug"),
+            visibility=serializer.validated_data.get("visibility"),
+        )
+        return Response(
+            BankProblemDetailResponseSerializer(forked).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AdminBankProblemAutoPopulateController(ReejudgeAPIView):
@@ -422,10 +467,11 @@ class AdminPlacementAttachBankProblemController(ReejudgeAPIView):
 
     @extend_schema(
         tags=["Admin Problems"],
-        summary="Attach a course unit placement to a canonical bank problem",
+        summary="Attach or fork a canonical bank problem onto a course unit placement",
         description=(
-            "Points this placement directly to the target canonical BankProblem root (or the "
-            "canonical root of source_placement_id with flat 1-level indirection)."
+            "With mode=LINK (default), links this unit to the exact same canonical BankProblem. "
+            "With mode=FORK, creates an independent forked copy (forked_from = target) and "
+            "attaches this unit to the new copy."
         ),
         request=AttachBankProblemRequestSerializer,
         responses={
@@ -444,7 +490,9 @@ class AdminPlacementAttachBankProblemController(ReejudgeAPIView):
             problem_id,
             bank_problem_id=serializer.validated_data.get("bank_problem_id"),
             source_placement_id=serializer.validated_data.get("source_placement_id"),
-            reset_override=bool(serializer.validated_data.get("reset_override", True)),
+            mode=str(serializer.validated_data.get("mode", AttachBankProblemMode.LINK.value)),
+            title=serializer.validated_data.get("title"),
+            slug=serializer.validated_data.get("slug"),
         )
         return Response(
             ProblemConfigResponseSerializer(updated).data,
@@ -478,10 +526,10 @@ class AdminPlacementForkBankProblemController(ReejudgeAPIView):
 
     @extend_schema(
         tags=["Admin Problems"],
-        summary="Fork a placement into a new independent canonical bank problem",
+        summary="Fork a unit's current problem into a new independent canonical bank problem",
         description=(
-            "Creates a new canonical BankProblem cloned from this unit's current statement, "
-            "effective GradingSpec, bundle, and image assets, then attaches this unit to it."
+            "Creates a new independent BankProblem cloned from this unit's current statement, "
+            "grading config, active bundle, and image assets, then attaches this unit to it."
         ),
         request=ForkBankProblemRequestSerializer,
         responses={
@@ -500,78 +548,6 @@ class AdminPlacementForkBankProblemController(ReejudgeAPIView):
             title=serializer.validated_data.get("title"),
             slug=serializer.validated_data.get("slug"),
         )
-        return Response(
-            ProblemConfigResponseSerializer(updated).data,
-            status=status.HTTP_200_OK,
-        )
-
-
-class AdminPlacementGradingOverrideController(ReejudgeAPIView):
-    permission_classes = [IsCourseStaff]
-
-    def __init__(
-        self,
-        bank_service: BankProblemService | None = None,
-        config_service: ProblemConfigService | None = None,
-        **kwargs: object,
-    ) -> None:
-        super().__init__(**kwargs)
-        self._bank_service = bank_service if bank_service is not None else BankProblemService()
-        self._config_service = (
-            config_service if config_service is not None else ProblemConfigService()
-        )
-
-    def get_course_id(self, request: Request) -> str:
-        del request
-        problem_id = self.kwargs.get("problem_id")
-        return (
-            self._config_service.resolve_course_id(problem_id)
-            if isinstance(problem_id, int)
-            else ""
-        )
-
-    @extend_schema(
-        tags=["Admin Problems"],
-        summary="Enable a unit-local copy-on-write grading override",
-        description=(
-            "Clones the canonical problem's default GradingSpec (including active bundle "
-            "reference) into a unit-local override so limits, languages, or test cases can "
-            "diverge without affecting other units sharing the same bank problem."
-        ),
-        request=CreateGradingOverrideRequestSerializer,
-        responses={
-            200: ProblemConfigResponseSerializer,
-            401: ErrorEnvelopeResponseSerializer,
-            403: ErrorEnvelopeResponseSerializer,
-            404: ErrorEnvelopeResponseSerializer,
-        },
-    )
-    def post(self, request: Request, problem_id: int) -> Response:
-        serializer = CreateGradingOverrideRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        updated = self._bank_service.create_grading_override(
-            problem_id,
-            actor_user_id=int(request.user.id or 0),
-            label=str(serializer.validated_data.get("label", "")),
-        )
-        return Response(
-            ProblemConfigResponseSerializer(updated).data,
-            status=status.HTTP_200_OK,
-        )
-
-    @extend_schema(
-        tags=["Admin Problems"],
-        summary="Reset a unit placement back to the canonical bank problem default grading spec",
-        responses={
-            200: ProblemConfigResponseSerializer,
-            401: ErrorEnvelopeResponseSerializer,
-            403: ErrorEnvelopeResponseSerializer,
-            404: ErrorEnvelopeResponseSerializer,
-        },
-    )
-    def delete(self, request: Request, problem_id: int) -> Response:
-        del request
-        updated = self._bank_service.reset_grading_override(problem_id)
         return Response(
             ProblemConfigResponseSerializer(updated).data,
             status=status.HTTP_200_OK,

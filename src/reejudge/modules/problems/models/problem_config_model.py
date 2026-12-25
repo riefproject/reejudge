@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from django.db import models
 
 from reejudge.core.enums import (
@@ -11,10 +9,7 @@ from reejudge.core.enums import (
 )
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.problems.builders.problem_config_builder import ProblemConfigQuerySet
-from reejudge.modules.problems.models.grading_spec_model import default_allowed_languages
-
-if TYPE_CHECKING:
-    from reejudge.modules.problems.models.grading_spec_model import GradingSpec
+from reejudge.modules.problems.models.bank_problem_model import default_allowed_languages
 
 
 class ProblemConfig(models.Model):
@@ -27,13 +22,6 @@ class ProblemConfig(models.Model):
         "reejudge.BankProblem",
         on_delete=models.PROTECT,
         related_name="placements",
-    )
-    grading_spec_override = models.ForeignKey(
-        "reejudge.GradingSpec",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="overriding_placements",
     )
     mode = models.CharField(
         max_length=16,
@@ -63,46 +51,40 @@ class ProblemConfig(models.Model):
     objects = ProblemConfigQuerySet.as_manager()
 
     @property
-    def effective_grading_spec(self) -> GradingSpec:
-        if self.grading_spec_override_id is not None and self.grading_spec_override is not None:
-            return self.grading_spec_override
-        return self.bank_problem.default_grading_spec
-
-    @property
     def active_bundle_id(self) -> int | None:
-        return self.effective_grading_spec.active_bundle_id
+        return self.bank_problem.active_bundle_id
 
     @property
     def grading_type(self) -> str:
-        return self.effective_grading_spec.grading_type
+        return self.bank_problem.grading_type
 
     @property
     def scoring_style(self) -> str:
-        return self.effective_grading_spec.scoring_style
+        return self.bank_problem.scoring_style
 
     @property
     def checker_type(self) -> str:
-        return self.effective_grading_spec.checker_type
+        return self.bank_problem.checker_type
 
     @property
     def float_epsilon(self) -> float | None:
-        return self.effective_grading_spec.float_epsilon
+        return self.bank_problem.float_epsilon
 
     @property
     def time_limit_ms(self) -> int:
-        return self.effective_grading_spec.time_limit_ms
+        return self.bank_problem.time_limit_ms
 
     @property
     def memory_limit_kb(self) -> int:
-        return self.effective_grading_spec.memory_limit_kb
+        return self.bank_problem.memory_limit_kb
 
     @property
     def allowed_languages(self) -> list[str]:
-        return list(self.effective_grading_spec.allowed_languages)
+        return list(self.bank_problem.allowed_languages)
 
     @property
     def starter_code(self) -> dict[str, str]:
-        return dict(self.effective_grading_spec.starter_code or {})
+        return dict(self.bank_problem.starter_code or {})
 
     class Meta:
         app_label = "reejudge"

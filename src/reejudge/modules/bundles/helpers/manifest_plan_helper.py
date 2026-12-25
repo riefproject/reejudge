@@ -12,7 +12,7 @@ from reejudge.modules.bundles.helpers.judgels_manifest_helper import (
     _detect_graders,
     build_judgels_manifest,
 )
-from reejudge.modules.problems.dtos.bank_problem_dto import GradingSpecDTO
+from reejudge.modules.problems.dtos.bank_problem_dto import BankProblemDTO
 from reejudge.modules.problems.dtos.problem_config_dto import (
     AutoPopulatePlanDTO,
     GradingTestCasePlanDTO,
@@ -109,7 +109,7 @@ def _validate_referenced_paths(
 
 def build_manifest_from_grading_plan(
     *,
-    problem: ProblemConfigDTO | GradingSpecDTO,
+    problem: ProblemConfigDTO | BankProblemDTO,
     available_files: set[str],
     existing_manifest: dict[str, Any],
     plan: UpdateGradingPlanDTO,

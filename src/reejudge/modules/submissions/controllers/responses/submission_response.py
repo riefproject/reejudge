@@ -133,7 +133,6 @@ class EditorStateResponseSerializer(serializers.Serializer):
     )
     starter_code = serializers.DictField(child=serializers.CharField())
     bank_problem_id = serializers.IntegerField()
-    is_grading_overridden = serializers.BooleanField()
     time_limit_ms = serializers.IntegerField()
     memory_limit_kb = serializers.IntegerField()
     statement_format = serializers.CharField()

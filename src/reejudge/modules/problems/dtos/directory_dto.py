@@ -60,7 +60,6 @@ class ProblemDirectoryItemDTO:
     scoring_style: str
     updated_at: datetime
     bank_problem_id: int = 0
-    is_grading_overridden: bool = False
     shared_placement_count: int = 1
     is_setup_completed: bool = False
 

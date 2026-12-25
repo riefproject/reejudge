@@ -47,9 +47,7 @@ class AdminBankProblemBundleUploadController(BaseAdminBankBundleController):
         operation_id="admin_bank_problems_bundles_create",
         tags=["Admin Problem Bank"],
         summary="Upload immutable Judgels test case ZIP bundle to a canonical bank problem",
-        description=(
-            "Targets the bank problem's default GradingSpec directly (owner or global staff only)."
-        ),
+        description=("Targets the canonical bank problem directly (owner or global staff only)."),
         request={"multipart/form-data": UploadBundleRequestSerializer},
         responses={
             201: BundleResponseSerializer,

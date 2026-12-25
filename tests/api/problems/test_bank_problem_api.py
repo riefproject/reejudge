@@ -16,7 +16,7 @@ _MINIMAL_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
 @pytest.mark.django_db
-def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) -> None:
+def test_problem_bank_lifecycle_link_direct_fork_and_assets(tmp_path: Path) -> None:
     with override_settings(MEDIA_ROOT=str(tmp_path)):
         user_model = get_user_model()
         owner_staff = user_model.objects.create_user(
@@ -73,7 +73,7 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
         # Learner cannot access bank problems
         assert learner_client.get("/api/reejudge/v1/admin/bank-problems/").status_code == 403
 
-        # 1) Create canonical BankProblem with Markdown + inline HTML
+        # 1) Create canonical BankProblem with Markdown + inline HTML (flat grading fields)
         create_resp = owner_client.post(
             "/api/reejudge/v1/admin/bank-problems/",
             {
@@ -90,6 +90,9 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
         assert create_resp.status_code == 201
         bank_id = create_resp.data["id"]
         assert create_resp.data["can_edit"] is True
+        assert create_resp.data["time_limit_ms"] == 2000
+        assert create_resp.data["forked_from_id"] is None
+        assert create_resp.data["forked_from_title"] is None
         assert "<h2>Problem</h2>" in create_resp.data["statement_html"]
         assert "<script>" not in create_resp.data["statement_html"]
 
@@ -124,10 +127,10 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
         )
         assert edit_other.status_code == 403
 
-        # 3) Attach Unit A (Sqrt) directly to root & Unit B (Segtree) directly to root
+        # 3) Attach Unit A (Sqrt) & Unit B (Segtree) with mode=LINK
         attach_a = owner_client.post(
             f"/api/reejudge/v1/admin/problems/{unit_sqrt.id}/attach-bank-problem/",
-            {"bank_problem_id": bank_id},
+            {"bank_problem_id": bank_id, "mode": "LINK"},
             format="json",
         )
         assert attach_a.status_code == 200
@@ -142,10 +145,10 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
         assert attach_b.data["bank_problem_id"] == bank_id
         assert attach_b.data["shared_placement_count"] == 2
 
-        # Flat 1-level indirection: Unit C attaches via source_placement_id=Unit B -> root!
+        # Flat 1-level indirection: Unit C links via source_placement_id=Unit B -> root!
         attach_c = other_client.post(
             f"/api/reejudge/v1/admin/problems/{unit_segtree_2.id}/attach-bank-problem/",
-            {"source_placement_id": unit_segtree.id},
+            {"source_placement_id": unit_segtree.id, "mode": "LINK"},
             format="json",
         )
         assert attach_c.status_code == 200
@@ -178,46 +181,33 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
         assert asset_ok["X-Content-Type-Options"] == "nosniff"
         assert outsider_client.get(asset_url).status_code == 403
 
-        # 5) Shared Problem Guard: implicit grading edit on shared Unit B rejected with 409!
+        # 5) Shared Problem Guard: implicit edit on shared Unit B rejected with 409 FORK REQUIRED!
         blocked = other_client.patch(
             f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/config/",
             {"time_limit_ms": 500},
             format="json",
         )
         assert blocked.status_code == 409
-        assert blocked.data["error"]["code"] == "SHARED_PROBLEM_OVERRIDE_REQUIRED"
+        assert blocked.data["error"]["code"] == "SHARED_PROBLEM_FORK_REQUIRED"
 
-        # Activate Grading Override on Unit B (Segtree) -> set 500ms, Unit A (Sqrt) stays 2000ms!
-        override_resp = other_client.post(
-            f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/grading-override/",
-            {"label": "Segtree 0.5s"},
+        # Owner can explicitly update canonical shared bank problem via UPDATE_BANK
+        update_shared = owner_client.patch(
+            f"/api/reejudge/v1/admin/problems/{unit_sqrt.id}/config/",
+            {"time_limit_ms": 1500, "grading_edit_scope": "UPDATE_BANK"},
             format="json",
         )
-        assert override_resp.status_code == 200
-        assert override_resp.data["is_grading_overridden"] is True
+        assert update_shared.status_code == 200
+        assert update_shared.data["time_limit_ms"] == 1500
 
-        update_b = other_client.patch(
+        # Non-owner cannot use UPDATE_BANK on someone else's bank problem
+        denied_update_shared = other_client.patch(
             f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/config/",
-            {"time_limit_ms": 500},
+            {"time_limit_ms": 500, "grading_edit_scope": "UPDATE_BANK"},
             format="json",
         )
-        assert update_b.status_code == 200
-        assert update_b.data["time_limit_ms"] == 500
+        assert denied_update_shared.status_code == 403
 
-        cfg_a = owner_client.get(f"/api/reejudge/v1/admin/problems/{unit_sqrt.id}/config/")
-        assert cfg_a.status_code == 200
-        assert cfg_a.data["time_limit_ms"] == 2000
-        assert cfg_a.data["is_grading_overridden"] is False
-
-        # Reset override on Unit B -> returns to 2000ms root default
-        reset_b = other_client.delete(
-            f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/grading-override/"
-        )
-        assert reset_b.status_code == 200
-        assert reset_b.data["is_grading_overridden"] is False
-        assert reset_b.data["time_limit_ms"] == 2000
-
-        # 6) Fork Unit B -> creates new independent root BankProblem + clones assets + rewrites URL!
+        # 6) Fork Unit B -> creates independent BankProblem + clones assets + rewrites URL!
         fork_resp = other_client.post(
             f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/fork-bank-problem/",
             {"title": "RMQ Segtree Hard", "slug": "rmq-segtree-hard"},
@@ -231,14 +221,52 @@ def test_problem_bank_lifecycle_shared_override_fork_and_assets(tmp_path: Path) 
             in fork_resp.data["statement_html"]
         )
 
-        # New owner (other_staff) CAN edit the forked bank problem
+        # New owner (other_staff) edits forked problem freely without affecting parent!
+        update_fork = other_client.patch(
+            f"/api/reejudge/v1/admin/problems/{unit_segtree.id}/config/",
+            {"time_limit_ms": 500, "statement_source": "Harder constraints: N <= 10^6"},
+            format="json",
+        )
+        assert update_fork.status_code == 200
+        assert update_fork.data["time_limit_ms"] == 500
+
+        cfg_a = owner_client.get(f"/api/reejudge/v1/admin/problems/{unit_sqrt.id}/config/")
+        assert cfg_a.status_code == 200
+        assert cfg_a.data["time_limit_ms"] == 1500
+        assert "Updated statement" in cfg_a.data["statement_html"]
+
         fork_detail = other_client.get(f"/api/reejudge/v1/admin/bank-problems/{forked_bank_id}/")
         assert fork_detail.status_code == 200
         assert fork_detail.data["forked_from_id"] == bank_id
+        assert fork_detail.data["forked_from_title"] == "Range Minimum Query"
         assert fork_detail.data["can_edit"] is True
         assert len(fork_detail.data["assets"]) == 1
 
-        # 7) Delete an unreferenced BankProblem succeeds with 204
+        # 7) Direct Fork directly inside Problem Bank (POST /admin/bank-problems/{id}/fork/)
+        direct_fork = other_client.post(
+            f"/api/reejudge/v1/admin/bank-problems/{bank_id}/fork/",
+            {"title": "RMQ B2 Variant", "slug": "rmq-b2", "visibility": "PRIVATE"},
+            format="json",
+        )
+        assert direct_fork.status_code == 201
+        assert direct_fork.data["forked_from_id"] == bank_id
+        assert direct_fork.data["forked_from_title"] == "Range Minimum Query"
+        assert direct_fork.data["visibility"] == "PRIVATE"
+        assert direct_fork.data["placement_count"] == 0
+        assert direct_fork.data["can_edit"] is True
+        assert len(direct_fork.data["assets"]) == 1
+
+        # 8) Attach with mode=FORK creates independent copy directly in 1 call!
+        attach_fork = other_client.post(
+            f"/api/reejudge/v1/admin/problems/{unit_segtree_2.id}/attach-bank-problem/",
+            {"bank_problem_id": bank_id, "mode": "FORK", "title": "RMQ Segtree Copy"},
+            format="json",
+        )
+        assert attach_fork.status_code == 200
+        assert attach_fork.data["bank_problem_id"] != bank_id
+        assert attach_fork.data["shared_placement_count"] == 1
+
+        # 9) Delete an unreferenced BankProblem succeeds with 204
         orphan = global_client.post(
             "/api/reejudge/v1/admin/bank-problems/",
             {"slug": "temp-orphan", "title": "Temp Orphan"},

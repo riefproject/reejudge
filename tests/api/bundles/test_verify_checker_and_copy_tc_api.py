@@ -214,9 +214,9 @@ def test_copy_from_problem_enforces_dual_course_staff_rbac_and_clones_bundle(
             verification_status=BundleVerificationStatus.READY.value,
             uploaded_by_user_id=full_staff.id,
         )
-        source_spec = source_problem.effective_grading_spec
-        source_spec.active_bundle = source_bundle
-        source_spec.save(update_fields=["active_bundle"])
+        source_bank = source_problem.bank_problem
+        source_bank.active_bundle = source_bundle
+        source_bank.save(update_fields=["active_bundle"])
 
         target_problem = ProblemConfig.objects.create(
             usage_key="block-v1:Polban+CS101+2026+type@reejudge+block@dst1",

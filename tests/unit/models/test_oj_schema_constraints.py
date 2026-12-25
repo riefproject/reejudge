@@ -29,7 +29,6 @@ def test_all_ten_models_use_oj_table_prefix_and_no_auth_user_fk() -> None:
     expected_tables = {
         "oj_bank_problem",
         "oj_bank_problem_asset",
-        "oj_grading_spec",
         "oj_problem_config",
         "oj_testcase_bundle",
         "oj_submission",

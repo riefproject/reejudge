@@ -130,5 +130,9 @@ class BankProblemVisibility(StrEnum):
 
 class GradingEditScope(StrEnum):
     AUTO = "AUTO"
-    OVERRIDE_PLACEMENT = "OVERRIDE_PLACEMENT"
-    UPDATE_BANK_DEFAULT = "UPDATE_BANK_DEFAULT"
+    UPDATE_BANK = "UPDATE_BANK"
+
+
+class AttachBankProblemMode(StrEnum):
+    LINK = "LINK"
+    FORK = "FORK"

@@ -9,9 +9,7 @@ from reejudge.modules.problems.dtos.bank_problem_dto import (
     BankProblemPageDTO,
     BankProblemPlacementSummaryDTO,
     CreateBankProblemDTO,
-    GradingSpecDTO,
     UpdateBankProblemDTO,
-    UpdateGradingSpecDTO,
 )
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
@@ -43,7 +41,6 @@ __all__ = [
     "BankProblemPlacementSummaryDTO",
     "CourseProblemBlockDTO",
     "CreateBankProblemDTO",
-    "GradingSpecDTO",
     "GradingTestCasePlanDTO",
     "GradingTestGroupPlanDTO",
     "MaskedVerdictDTO",
@@ -56,6 +53,5 @@ __all__ = [
     "ProblemSummaryDTO",
     "UpdateBankProblemDTO",
     "UpdateGradingPlanDTO",
-    "UpdateGradingSpecDTO",
     "UpdateProblemConfigDTO",
 ]

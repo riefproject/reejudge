@@ -7,7 +7,6 @@ from reejudge.modules.problems.controllers.responses.bank_problem_response impor
     BankProblemListItemResponseSerializer,
     BankProblemListResponseSerializer,
     BankProblemPlacementSummaryResponseSerializer,
-    GradingSpecResponseSerializer,
     PreviewStatementResponseSerializer,
 )
 from reejudge.modules.problems.controllers.responses.problem_config_response import (
@@ -33,7 +32,6 @@ __all__ = [
     "BankProblemPlacementSummaryResponseSerializer",
     "ErrorDetailResponseSerializer",
     "ErrorEnvelopeResponseSerializer",
-    "GradingSpecResponseSerializer",
     "GradingTestCasePlanResponseSerializer",
     "GradingTestGroupPlanResponseSerializer",
     "ProblemConfigResponseSerializer",
