@@ -6,6 +6,10 @@ from django.db import models
 from django.db.models import Count, Q
 
 from reejudge.core.enums import BankProblemVisibility
+from reejudge.modules.problems.helpers.slug_helper import (
+    build_unique_slug_candidate,
+    normalize_slug,
+)
 
 
 class BankProblemQuerySet(models.QuerySet):
@@ -54,3 +58,16 @@ class BankProblemQuerySet(models.QuerySet):
                 query |= Q(id=int(search))
             qs = qs.filter(query)
         return qs
+
+    def allocate_unique_slug(
+        self,
+        base_slug: str,
+        *,
+        exclude_id: int | None = None,
+    ) -> str:
+        normalized = normalize_slug(base_slug)
+        qs = self.filter(slug__istartswith=normalized[:120])
+        if exclude_id is not None:
+            qs = qs.exclude(id=exclude_id)
+        existing = set(qs.values_list("slug", flat=True))
+        return build_unique_slug_candidate(normalized, existing)

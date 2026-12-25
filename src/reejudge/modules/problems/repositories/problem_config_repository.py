@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
+from reejudge.core.errors.exceptions import ConflictError
 from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
@@ -63,8 +64,8 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         id=instance.id,
         usage_key=instance.usage_key,
         course_id=instance.course_id,
-        slug=instance.slug or bank.slug,
-        title=instance.title or bank.title or instance.slug,
+        slug=bank.slug or instance.slug,
+        title=instance.title or bank.title or bank.slug or instance.slug,
         chapter=instance.chapter,
         bank_problem_id=bank.id,
         shared_placement_count=int(shared_count),
@@ -139,14 +140,15 @@ class ProblemConfigRepository:
             return _to_dto(existing), False
 
         with transaction.atomic():
+            unique_slug = BankProblem.objects.allocate_unique_slug(resolved_slug)
             bank = BankProblem.objects.create(
-                slug=resolved_slug,
+                slug=unique_slug,
                 title=resolved_title,
             )
             created_instance = ProblemConfig.objects.create(
                 usage_key=usage_key,
                 course_id=course_id,
-                slug=resolved_slug,
+                slug=unique_slug,
                 title=resolved_title,
                 chapter=resolved_chapter,
                 bank_problem=bank,
@@ -209,7 +211,7 @@ class ProblemConfigRepository:
                 title=row.title or row.bank_problem.title or row.slug,
                 course_id=row.course_id,
                 chapter=row.chapter,
-                slug=row.slug,
+                slug=row.bank_problem.slug or row.slug,
                 usage_key=row.usage_key,
                 has_active_bundle=row.bank_problem.active_bundle_id is not None,
                 active_bundle_id=row.bank_problem.active_bundle_id,
@@ -309,24 +311,29 @@ class ProblemConfigRepository:
                 bank.statement_source = stmt_src
                 bank.statement_html = stmt_html
                 bank_changed.extend(["statement_format", "statement_source", "statement_html"])
-            if int(getattr(instance, "shared_placement_count", 1)) <= 1:
-                if (
-                    "title" in changes
-                    and isinstance(changes["title"], str)
-                    and changes["title"].strip()
-                ):
-                    bank.title = changes["title"].strip()
-                    bank_changed.append("title")
-                if (
-                    "slug" in changes
-                    and isinstance(changes["slug"], str)
-                    and changes["slug"].strip()
-                ):
-                    bank.slug = changes["slug"].strip()
-                    bank_changed.append("slug")
+            if "slug" in changes and isinstance(changes["slug"], str) and changes["slug"].strip():
+                bank.slug = changes["slug"].strip()
+                bank_changed.append("slug")
+            if (
+                int(getattr(instance, "shared_placement_count", 1)) <= 1
+                and "title" in changes
+                and isinstance(changes["title"], str)
+                and changes["title"].strip()
+            ):
+                bank.title = changes["title"].strip()
+                bank_changed.append("title")
             if bank_changed:
                 bank_changed.append("updated_at")
-                bank.save(update_fields=list(dict.fromkeys(bank_changed)))
+                try:
+                    bank.save(update_fields=list(dict.fromkeys(bank_changed)))
+                except IntegrityError as exc:
+                    raise ConflictError(
+                        "Slug is already taken.",
+                        code="SLUG_ALREADY_EXISTS",
+                        details={"field": "slug", "slug": bank.slug},
+                    ) from exc
+                if "slug" in bank_changed:
+                    ProblemConfig.objects.filter(bank_problem_id=bank.id).update(slug=bank.slug)
 
         reloaded = ProblemConfig.objects.with_resolved_relations().get(id=problem_id)
         return _to_dto(reloaded)
@@ -339,9 +346,14 @@ class ProblemConfigRepository:
         instance = ProblemConfig.objects.filter(id=problem_id).first()
         if instance is None:
             return None
+        bank = BankProblem.objects.filter(id=bank_problem_id).first()
         instance.bank_problem_id = bank_problem_id
         instance.is_setup_completed = True
-        instance.save(update_fields=["bank_problem_id", "is_setup_completed", "updated_at"])
+        update_fields = ["bank_problem_id", "is_setup_completed", "updated_at"]
+        if bank is not None and bank.slug:
+            instance.slug = bank.slug
+            update_fields.append("slug")
+        instance.save(update_fields=update_fields)
         reloaded = ProblemConfig.objects.with_resolved_relations().get(id=problem_id)
         return _to_dto(reloaded)
 

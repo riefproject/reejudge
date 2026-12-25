@@ -24,6 +24,7 @@ from reejudge.modules.problems.helpers.config_validation_helper import (
     to_problem_summary,
     validate_problem_config_update,
 )
+from reejudge.modules.problems.helpers.slug_helper import normalize_slug
 from reejudge.modules.problems.helpers.starter_code_helper import (
     validate_and_normalize_starter_code,
 )
@@ -151,6 +152,10 @@ class ProblemConfigService:
                         checker_type=CheckerType.CUSTOM_SCORER.value,
                     )
 
+        if is_set(normalized_dto.slug):
+            cleaned_slug = normalize_slug(normalized_dto.slug, fallback="")
+            normalized_dto = replace(normalized_dto, slug=cleaned_slug)
+
         validate_problem_config_update(
             current,
             normalized_dto,
@@ -158,6 +163,7 @@ class ProblemConfigService:
         )
 
         changes = normalized_dto.provided_changes()
+        has_slug_change = is_set(normalized_dto.slug) and normalized_dto.slug != current.slug
         has_grading_changes = bool(set(changes) & _GRADING_MUTATION_FIELDS) or (
             grading_plan is not None and grading_plan.has_any()
         )
@@ -175,7 +181,9 @@ class ProblemConfigService:
                 },
             )
 
-        if (has_statement_changes or has_grading_changes) and current.shared_placement_count > 1:
+        if (
+            has_statement_changes or has_grading_changes or has_slug_change
+        ) and current.shared_placement_count > 1:
             if scope != GradingEditScope.UPDATE_BANK.value:
                 raise ConflictError(
                     "This canonical bank problem is shared across multiple course units. "
@@ -191,6 +199,20 @@ class ProblemConfigService:
                 current.bank_problem_id,
                 actor_user_id=actor_user_id,
                 actor_is_global_staff=actor_is_global_staff,
+            )
+
+        if (
+            has_slug_change
+            and is_set(normalized_dto.slug)
+            and self._bank_repo.slug_exists(
+                normalized_dto.slug,
+                exclude_bank_problem_id=current.bank_problem_id,
+            )
+        ):
+            raise ConflictError(
+                "Slug is already taken.",
+                code="SLUG_ALREADY_EXISTS",
+                details={"field": "slug", "slug": normalized_dto.slug},
             )
 
         rendered_statement: tuple[str, str, str] | None = None

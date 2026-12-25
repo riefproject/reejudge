@@ -124,6 +124,7 @@ class AdminBankProblemsController(ReejudgeAPIView):
             400: ErrorEnvelopeResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def post(self, request: Request) -> Response:
@@ -179,6 +180,7 @@ class AdminBankProblemDetailController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def patch(self, request: Request, bank_problem_id: int) -> Response:
@@ -238,6 +240,7 @@ class AdminBankProblemForkController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def post(self, request: Request, bank_problem_id: int) -> Response:
@@ -480,6 +483,7 @@ class AdminPlacementAttachBankProblemController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def post(self, request: Request, problem_id: int) -> Response:
@@ -537,6 +541,7 @@ class AdminPlacementForkBankProblemController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def post(self, request: Request, problem_id: int) -> Response:

@@ -69,14 +69,16 @@ class ProblemConfigQuerySet(models.QuerySet):
             from reejudge.modules.problems.models.bank_problem_model import BankProblem
 
             placement_kwargs, bank_kwargs = _split_placement_and_bank_kwargs(kwargs)
-            slug = str(placement_kwargs.get("slug") or "problem")
-            title = str(placement_kwargs.get("title") or slug)
+            raw_slug = str(placement_kwargs.get("slug") or "problem")
+            title = str(placement_kwargs.get("title") or raw_slug)
             with transaction.atomic():
+                unique_slug = BankProblem.objects.allocate_unique_slug(raw_slug)
                 bank = BankProblem.objects.create(
-                    slug=slug,
+                    slug=unique_slug,
                     title=title,
                     **bank_kwargs,
                 )
+                placement_kwargs["slug"] = unique_slug
                 placement_kwargs["bank_problem"] = bank
                 return super().create(**placement_kwargs)
         return super().create(**kwargs)

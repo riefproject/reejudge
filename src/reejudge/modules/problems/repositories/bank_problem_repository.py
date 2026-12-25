@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
+from reejudge.core.errors.exceptions import ConflictError
 from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
 from reejudge.modules.problems.dtos.bank_problem_dto import (
@@ -97,6 +98,28 @@ class BankProblemRepository:
             ),
         )
 
+    def slug_exists(
+        self,
+        slug: str,
+        *,
+        exclude_bank_problem_id: int | None = None,
+    ) -> bool:
+        qs = BankProblem.objects.filter(slug__iexact=slug.strip())
+        if exclude_bank_problem_id is not None:
+            qs = qs.exclude(id=exclude_bank_problem_id)
+        return qs.exists()
+
+    def allocate_unique_slug(
+        self,
+        base_slug: str,
+        *,
+        exclude_bank_problem_id: int | None = None,
+    ) -> str:
+        return BankProblem.objects.allocate_unique_slug(
+            base_slug,
+            exclude_id=exclude_bank_problem_id,
+        )
+
     def create_bank_problem(
         self,
         dto: CreateBankProblemDTO,
@@ -105,24 +128,32 @@ class BankProblemRepository:
         rendered_html: str,
         forked_from_id: int | None = None,
     ) -> BankProblemDTO:
-        created = BankProblem.objects.create(
-            slug=dto.slug,
-            title=dto.title,
-            statement_format=dto.statement_format,
-            statement_source=normalized_source,
-            statement_html=rendered_html,
-            grading_type=dto.grading_type,
-            scoring_style=dto.scoring_style,
-            checker_type=dto.checker_type,
-            float_epsilon=dto.float_epsilon,
-            time_limit_ms=dto.time_limit_ms,
-            memory_limit_kb=dto.memory_limit_kb,
-            allowed_languages=list(dto.allowed_languages),
-            starter_code=dict(dto.starter_code),
-            forked_from_id=forked_from_id,
-            owner_user_id=dto.owner_user_id,
-            visibility=dto.visibility,
-        )
+        try:
+            with transaction.atomic():
+                created = BankProblem.objects.create(
+                    slug=dto.slug,
+                    title=dto.title,
+                    statement_format=dto.statement_format,
+                    statement_source=normalized_source,
+                    statement_html=rendered_html,
+                    grading_type=dto.grading_type,
+                    scoring_style=dto.scoring_style,
+                    checker_type=dto.checker_type,
+                    float_epsilon=dto.float_epsilon,
+                    time_limit_ms=dto.time_limit_ms,
+                    memory_limit_kb=dto.memory_limit_kb,
+                    allowed_languages=list(dto.allowed_languages),
+                    starter_code=dict(dto.starter_code),
+                    forked_from_id=forked_from_id,
+                    owner_user_id=dto.owner_user_id,
+                    visibility=dto.visibility,
+                )
+        except IntegrityError as exc:
+            raise ConflictError(
+                "Slug is already taken.",
+                code="SLUG_ALREADY_EXISTS",
+                details={"field": "slug", "slug": dto.slug},
+            ) from exc
         result = self.get_by_id(
             created.id,
             actor_user_id=dto.owner_user_id,
@@ -184,7 +215,19 @@ class BankProblemRepository:
             setattr(instance, key, value)
             changed.append(key)
         changed.append("updated_at")
-        instance.save(update_fields=changed)
+        try:
+            with transaction.atomic():
+                instance.save(update_fields=changed)
+                if "slug" in updates and isinstance(updates["slug"], str):
+                    ProblemConfig.objects.filter(bank_problem_id=bank_problem_id).update(
+                        slug=updates["slug"]
+                    )
+        except IntegrityError as exc:
+            raise ConflictError(
+                "Slug is already taken.",
+                code="SLUG_ALREADY_EXISTS",
+                details={"field": "slug", "slug": str(updates.get("slug", ""))},
+            ) from exc
         return True
 
     def set_active_bundle(self, bank_problem_id: int, bundle_id: int | None) -> None:

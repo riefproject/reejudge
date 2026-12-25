@@ -19,7 +19,7 @@ def default_allowed_languages() -> list[str]:
 
 
 class BankProblem(models.Model):
-    slug = models.CharField(max_length=128, db_index=True)
+    slug = models.CharField(max_length=128, unique=True)
     title = models.CharField(max_length=255, db_index=True)
     statement_format = models.CharField(
         max_length=16,

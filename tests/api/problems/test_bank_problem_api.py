@@ -275,3 +275,117 @@ def test_problem_bank_lifecycle_link_direct_fork_and_assets(tmp_path: Path) -> N
         assert orphan.status_code == 201
         del_ok = global_client.delete(f"/api/reejudge/v1/admin/bank-problems/{orphan.data['id']}/")
         assert del_ok.status_code == 204
+
+
+@pytest.mark.django_db
+def test_bank_problem_slug_uniqueness_conflict_and_auto_dedup() -> None:
+    from reejudge.modules.problems.services.problem_config_service import ProblemConfigService
+
+    user_model = get_user_model()
+    staff = user_model.objects.create_user(username="slug_staff", password="pw", is_staff=True)
+    client = APIClient()
+    client.force_authenticate(user=staff)
+
+    # 1) Create first bank problem
+    r1 = client.post(
+        "/api/reejudge/v1/admin/bank-problems/",
+        {"slug": "Durasi-Video", "title": "Durasi Video"},
+        format="json",
+    )
+    assert r1.status_code == 201
+    assert r1.data["slug"] == "durasi-video"
+    b1_id = r1.data["id"]
+
+    # 2) Duplicate slug (exact & case-insensitive) rejected with 409 SLUG_ALREADY_EXISTS
+    dup = client.post(
+        "/api/reejudge/v1/admin/bank-problems/",
+        {"slug": "DURASI-VIDEO", "title": "Duplicate"},
+        format="json",
+    )
+    assert dup.status_code == 409
+    assert dup.data["error"]["code"] == "SLUG_ALREADY_EXISTS"
+
+    # 3) Second bank problem cannot PATCH its slug onto b1's slug
+    r2 = client.post(
+        "/api/reejudge/v1/admin/bank-problems/",
+        {"slug": "konversi-detik", "title": "Konversi Detik"},
+        format="json",
+    )
+    assert r2.status_code == 201
+    b2_id = r2.data["id"]
+
+    patch_dup = client.patch(
+        f"/api/reejudge/v1/admin/bank-problems/{b2_id}/",
+        {"slug": "durasi-video"},
+        format="json",
+    )
+    assert patch_dup.status_code == 409
+    assert patch_dup.data["error"]["code"] == "SLUG_ALREADY_EXISTS"
+
+    # Patching own slug (same value) succeeds
+    patch_self = client.patch(
+        f"/api/reejudge/v1/admin/bank-problems/{b2_id}/",
+        {"slug": "konversi-detik", "title": "Konversi Detik v2"},
+        format="json",
+    )
+    assert patch_self.status_code == 200
+
+    # 4) Fork without explicit slug auto-uniquifies (-fork, -fork-1); explicit collision -> 409
+    f1 = client.post(f"/api/reejudge/v1/admin/bank-problems/{b1_id}/fork/", {}, format="json")
+    assert f1.status_code == 201
+    assert f1.data["slug"] == "durasi-video-fork"
+
+    f2 = client.post(f"/api/reejudge/v1/admin/bank-problems/{b1_id}/fork/", {}, format="json")
+    assert f2.status_code == 201
+    assert f2.data["slug"] == "durasi-video-fork-1"
+
+    f_dup = client.post(
+        f"/api/reejudge/v1/admin/bank-problems/{b1_id}/fork/",
+        {"slug": "konversi-detik"},
+        format="json",
+    )
+    assert f_dup.status_code == 409
+    assert f_dup.data["error"]["code"] == "SLUG_ALREADY_EXISTS"
+
+    # 5) Auto-provisioning multiple fresh Studio XBlocks with default "problem" auto-uniquifies
+    svc = ProblemConfigService()
+    p1 = svc.ensure_problem_for_usage_key(
+        usage_key="block-v1:Polban+CS+2027+type@reejudge+block@s1",
+        course_id=COURSE_SQRT,
+        slug="problem",
+    )
+    p2 = svc.ensure_problem_for_usage_key(
+        usage_key="block-v1:Polban+CS+2027+type@reejudge+block@s2",
+        course_id=COURSE_SQRT,
+        slug="problem",
+    )
+    assert p1.slug == "problem"
+    assert p2.slug == "problem-1"
+
+    # 6) Explicit unit config PATCH with taken slug -> 409 SLUG_ALREADY_EXISTS
+    unit_dup = client.patch(
+        f"/api/reejudge/v1/admin/problems/{p1.id}/config/",
+        {"slug": "durasi-video"},
+        format="json",
+    )
+    assert unit_dup.status_code == 409
+    assert unit_dup.data["error"]["code"] == "SLUG_ALREADY_EXISTS"
+
+    # 7) Linking unit to b1 syncs canonical slug, and renaming b1 propagates to linked unit
+    linked = client.post(
+        f"/api/reejudge/v1/admin/problems/{p1.id}/attach-bank-problem/",
+        {"bank_problem_id": b1_id, "mode": "LINK"},
+        format="json",
+    )
+    assert linked.status_code == 200
+    assert linked.data["slug"] == "durasi-video"
+
+    renamed = client.patch(
+        f"/api/reejudge/v1/admin/bank-problems/{b1_id}/",
+        {"slug": "durasi-video-v2"},
+        format="json",
+    )
+    assert renamed.status_code == 200
+    cfg_after = client.get(f"/api/reejudge/v1/admin/problems/{p1.id}/config/")
+    assert cfg_after.status_code == 200
+    assert cfg_after.data["slug"] == "durasi-video-v2"

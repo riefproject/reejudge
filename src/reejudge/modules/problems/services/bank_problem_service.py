@@ -39,6 +39,7 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
 from reejudge.modules.problems.helpers.config_validation_helper import (
     validate_grading_spec_values,
 )
+from reejudge.modules.problems.helpers.slug_helper import normalize_slug
 from reejudge.modules.problems.helpers.starter_code_helper import (
     validate_and_normalize_starter_code,
 )
@@ -160,10 +161,16 @@ class BankProblemService:
         dto: CreateBankProblemDTO,
     ) -> BankProblemDTO:
         self._require_any_staff(user)
-        slug = dto.slug.strip()
+        slug = normalize_slug(dto.slug, fallback="")
         title = dto.title.strip() or slug
         if not slug:
             raise InvalidPayloadError("slug must not be empty.", details={"field": "slug"})
+        if self._bank_repo.slug_exists(slug):
+            raise ConflictError(
+                "Slug is already taken.",
+                code="SLUG_ALREADY_EXISTS",
+                details={"field": "slug", "slug": slug},
+            )
         if dto.visibility not in {v.value for v in BankProblemVisibility}:
             raise InvalidPayloadError(
                 "Invalid visibility value.",
@@ -302,9 +309,18 @@ class BankProblemService:
 
         updates: dict[str, object] = {}
         if is_set(dto.slug):
-            cleaned_slug = dto.slug.strip()
+            cleaned_slug = normalize_slug(dto.slug, fallback="")
             if not cleaned_slug:
                 raise InvalidPayloadError("slug must not be empty.", details={"field": "slug"})
+            if self._bank_repo.slug_exists(
+                cleaned_slug,
+                exclude_bank_problem_id=bank_problem_id,
+            ):
+                raise ConflictError(
+                    "Slug is already taken.",
+                    code="SLUG_ALREADY_EXISTS",
+                    details={"field": "slug", "slug": cleaned_slug},
+                )
             updates["slug"] = cleaned_slug
         if is_set(dto.title):
             cleaned_title = dto.title.strip()
@@ -498,7 +514,17 @@ class BankProblemService:
 
         actor_id = int(user.id or 0)
         new_title = (title or "").strip() or f"{source_bank.title} (Fork)"
-        new_slug = (slug or "").strip() or f"{source_bank.slug}-fork"
+        raw_explicit_slug = (slug or "").strip()
+        if raw_explicit_slug:
+            new_slug = normalize_slug(raw_explicit_slug, fallback="")
+            if self._bank_repo.slug_exists(new_slug):
+                raise ConflictError(
+                    "Slug is already taken.",
+                    code="SLUG_ALREADY_EXISTS",
+                    details={"field": "slug", "slug": new_slug},
+                )
+        else:
+            new_slug = self._bank_repo.allocate_unique_slug(f"{source_bank.slug}-fork")
 
         with transaction.atomic():
             forked_bank = self._bank_repo.create_bank_problem(
