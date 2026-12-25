@@ -157,6 +157,29 @@ def test_submission_read_model_lifecycle_filters_and_metadata_sync() -> None:
     assert row["verdict"] == Verdict.AC.value
     assert row["source_code"] == "int main(){return 0;}"
 
+    # Unified ?search= matches text columns and numeric IDs across oj_submission_read_model
+    search_user = staff_client.get(
+        f"/api/reejudge/v1/admin/courses/{COURSE_ID}/submissions/",
+        {"search": "bob_trm"},
+    )
+    assert search_user.status_code == 200
+    assert search_user.data["total_count"] == 1
+    assert search_user.data["results"][0]["submission_id"] == s2.submission_id
+
+    search_lang = staff_client.get(
+        f"/api/reejudge/v1/admin/courses/{COURSE_ID}/submissions/",
+        {"search": "CPP20"},
+    )
+    assert search_lang.status_code == 200
+    assert [r["submission_id"] for r in search_lang.data["results"]] == [s1.submission_id]
+
+    search_sub_id = staff_client.get(
+        f"/api/reejudge/v1/admin/courses/{COURSE_ID}/submissions/",
+        {"search": str(s1.submission_id)},
+    )
+    assert search_sub_id.status_code == 200
+    assert s1.submission_id in [r["submission_id"] for r in search_sub_id.data["results"]]
+
     # Updating problem title/chapter propagates to oj_submission_read_model
     patch_resp = staff_client.patch(
         f"/api/reejudge/v1/admin/problems/{p1.id}/config/",

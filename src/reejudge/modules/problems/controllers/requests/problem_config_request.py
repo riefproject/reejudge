@@ -72,6 +72,14 @@ class AdminCourseProblemsQuerySerializer(serializers.Serializer):
     course = serializers.CharField(required=False, allow_blank=True)
     chapter = serializers.CharField(required=False, allow_blank=True)
     slug = serializers.CharField(required=False, allow_blank=True)
+    search = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text=(
+            "Case-insensitive search across title, chapter, slug, course_id, usage_key, "
+            "or numeric problem_id."
+        ),
+    )
 
 
 class UpdateProblemConfigRequestSerializer(serializers.Serializer):

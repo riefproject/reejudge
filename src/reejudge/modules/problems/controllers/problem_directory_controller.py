@@ -95,6 +95,7 @@ class AdminCourseProblemsController(ReejudgeAPIView):
                 course=(data.get("course") or "").strip() or None,
                 chapter=(data.get("chapter") or "").strip() or None,
                 slug=(data.get("slug") or "").strip() or None,
+                search=(data.get("search") or "").strip() or None,
                 limit=page_req.limit,
                 offset=page_req.offset,
                 page_request=page_req,

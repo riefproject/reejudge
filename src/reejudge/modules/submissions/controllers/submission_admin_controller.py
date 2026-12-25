@@ -90,6 +90,7 @@ class AdminCourseSubmissionsController(ReejudgeAPIView):
                 chapter=(data.get("chapter") or "").strip() or None,
                 slug=(data.get("slug") or "").strip() or None,
                 username=(data.get("username") or "").strip() or None,
+                search=(data.get("search") or "").strip() or None,
                 include_source=data.get("include_source", False),
                 limit=page_req.limit,
                 offset=page_req.offset,

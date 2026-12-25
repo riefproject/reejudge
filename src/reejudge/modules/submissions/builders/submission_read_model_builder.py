@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Self
 
 from django.db import models
+from django.db.models import Q
 
 
 class SubmissionReadModelQuerySet(models.QuerySet):
@@ -21,6 +22,7 @@ class SubmissionReadModelQuerySet(models.QuerySet):
         chapter: str | None = None,
         slug: str | None = None,
         username: str | None = None,
+        search: str | None = None,
     ) -> Self:
         qs = self
         if problem_id is not None:
@@ -41,4 +43,19 @@ class SubmissionReadModelQuerySet(models.QuerySet):
             qs = qs.filter(problem_slug__icontains=slug)
         if username:
             qs = qs.filter(username__icontains=username)
+        if search:
+            query = (
+                Q(username__icontains=search)
+                | Q(problem_title__icontains=search)
+                | Q(problem_slug__icontains=search)
+                | Q(chapter__icontains=search)
+                | Q(course_id__icontains=search)
+                | Q(language__icontains=search)
+                | Q(status__icontains=search)
+                | Q(verdict__icontains=search)
+            )
+            if search.isdigit():
+                numeric = int(search)
+                query |= Q(submission_id=numeric) | Q(problem_id=numeric) | Q(user_id=numeric)
+            qs = qs.filter(query)
         return qs

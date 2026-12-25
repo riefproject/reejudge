@@ -197,6 +197,7 @@ class SubmissionReadModelRepository:
             chapter=filters.chapter,
             slug=filters.slug,
             username=filters.username,
+            search=filters.search,
         )
         if filters.page_request is not None:
             total_count, rows = paginate_queryset(base_qs, filters.page_request)

@@ -175,6 +175,7 @@ class AdminSubmissionFilterDTO:
     chapter: str | None = None
     slug: str | None = None
     username: str | None = None
+    search: str | None = None
     include_source: bool = False
     limit: int = 50
     offset: int = 0

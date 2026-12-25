@@ -102,6 +102,21 @@ def test_problem_directory_auto_sync_filters_and_manual_sync() -> None:
         assert filtered.data["total_count"] == 1
         assert filtered.data["results"][0]["problem_id"] == p2_id
 
+        # Unified ?search= matches both text columns and numeric problem_id
+        search_text = staff_client.get(
+            f"/api/reejudge/v1/admin/courses/{COURSE_ID}/problems/",
+            {"search": "pengenalan"},
+        )
+        assert search_text.status_code == 200
+        assert [row["slug"] for row in search_text.data["results"]] == ["a-plus-b"]
+
+        search_id = staff_client.get(
+            f"/api/reejudge/v1/admin/courses/{COURSE_ID}/problems/",
+            {"search": str(p2_id)},
+        )
+        assert search_id.status_code == 200
+        assert [row["problem_id"] for row in search_id.data["results"]] == [p2_id]
+
         # Manual sync picks up renamed title/chapter & new block from Studio
         studio_blocks[0] = CourseProblemBlockDTO(
             usage_key="block-v1:Polban+ASD1+2027+type@reejudge+block@oj1",

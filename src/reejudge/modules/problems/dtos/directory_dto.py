@@ -22,6 +22,7 @@ class ProblemDirectoryFilterDTO:
     course: str | None = None
     chapter: str | None = None
     slug: str | None = None
+    search: str | None = None
     limit: int = 20
     offset: int = 0
     page_request: PageRequestDTO | None = None
@@ -29,7 +30,14 @@ class ProblemDirectoryFilterDTO:
     def has_filters(self) -> bool:
         return any(
             value is not None and value != ""
-            for value in (self.problem_id, self.title, self.course, self.chapter, self.slug)
+            for value in (
+                self.problem_id,
+                self.title,
+                self.course,
+                self.chapter,
+                self.slug,
+                self.search,
+            )
         )
 
 

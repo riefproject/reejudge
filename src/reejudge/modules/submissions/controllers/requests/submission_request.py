@@ -64,4 +64,12 @@ class AdminSubmissionsQuerySerializer(serializers.Serializer):
     chapter = serializers.CharField(required=False, allow_blank=True)
     slug = serializers.CharField(required=False, allow_blank=True)
     username = serializers.CharField(required=False, allow_blank=True)
+    search = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text=(
+            "Case-insensitive search across username, problem_title, problem_slug, chapter, "
+            "course_id, language, status, verdict, or numeric IDs."
+        ),
+    )
     include_source = serializers.BooleanField(required=False, default=False)
