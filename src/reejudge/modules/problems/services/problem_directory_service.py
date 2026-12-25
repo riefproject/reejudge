@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from reejudge.core.errors.exceptions import InvalidPayloadError
+from reejudge.core.errors.exceptions import InvalidPayloadError, PermissionDeniedError
+from reejudge.core.interfaces.access_interface import (
+    CourseAccessPort,
+    OpenEdxOrDjangoAccessAdapter,
+    UserLike,
+)
 from reejudge.modules.problems.dtos.directory_dto import (
     ProblemDirectoryFilterDTO,
     ProblemDirectoryPageDTO,
@@ -24,12 +29,32 @@ class ProblemDirectoryService:
         repository: ProblemConfigRepositoryPort | None = None,
         directory_store: ProblemDirectoryStorePort | None = None,
         metadata_sync: ProblemMetadataSyncPort | None = None,
+        access_port: CourseAccessPort | None = None,
     ) -> None:
         self._repository: ProblemConfigRepositoryPort = (
             repository if repository is not None else ProblemConfigRepository()
         )
         self._directory_store = directory_store
         self._metadata_sync = metadata_sync
+        self._access_port: CourseAccessPort = (
+            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
+        )
+
+    def list_accessible_problems(
+        self,
+        actor_user: UserLike,
+        filters: ProblemDirectoryFilterDTO | None = None,
+    ) -> ProblemDirectoryPageDTO:
+        if not actor_user.is_authenticated:
+            raise PermissionDeniedError("Authentication is required.")
+        distinct_courses = self._repository.list_distinct_course_ids()
+        allowed_courses = [
+            cid for cid in distinct_courses if self._access_port.is_course_staff(actor_user, cid)
+        ]
+        if not allowed_courses and not actor_user.is_staff and not actor_user.is_superuser:
+            raise PermissionDeniedError("Course staff permission is required.")
+        effective = filters if filters is not None else ProblemDirectoryFilterDTO()
+        return self._repository.search_directory_for_courses(allowed_courses, effective)
 
     def list_course_problems(
         self,

@@ -140,3 +140,50 @@ def test_problem_directory_auto_sync_filters_and_manual_sync() -> None:
         assert sync_resp.data["created_count"] == 1
         assert sync_resp.data["updated_count"] == 1
         assert sync_resp.data["total_problems"] == 3
+
+
+@pytest.mark.django_db
+def test_admin_my_problems_cross_course_rbac_and_exclude_filter() -> None:
+    user_model = get_user_model()
+    staff = user_model.objects.create_user(username="staff_multi", password="pw", is_staff=True)
+    learner = user_model.objects.create_user(
+        username="learner_multi", password="pw", is_staff=False
+    )
+
+    p_asd = ProblemConfig.objects.create(
+        usage_key="block-v1:Polban+ASD1+2027+type@reejudge+block@m1",
+        course_id=COURSE_ID,
+        slug="m1-hello",
+        title="Hello ASD",
+        chapter="Modul 1",
+    )
+    p_other = ProblemConfig.objects.create(
+        usage_key="block-v1:Polban+OTHER+2027+type@reejudge+block@m2",
+        course_id=OTHER_COURSE_ID,
+        slug="m2-other",
+        title="Other Course Task",
+        chapter="Modul 2",
+    )
+
+    learner_client = APIClient()
+    learner_client.force_authenticate(user=learner)
+    assert learner_client.get("/api/reejudge/v1/admin/my-problems/").status_code == 403
+
+    staff_client = APIClient()
+    staff_client.force_authenticate(user=staff)
+
+    all_resp = staff_client.get(
+        "/api/reejudge/v1/admin/my-problems/",
+        {"exclude_problem_id": p_asd.id, "sortBy": "title", "dir": "asc"},
+    )
+    assert all_resp.status_code == 200
+    assert all_resp.data["total_count"] == 1
+    assert all_resp.data["results"][0]["problem_id"] == p_other.id
+    assert all_resp.data["results"][0]["course_id"] == OTHER_COURSE_ID
+
+    search_resp = staff_client.get(
+        "/api/reejudge/v1/admin/my-problems/",
+        {"search": "ASD1"},
+    )
+    assert search_resp.status_code == 200
+    assert [r["problem_id"] for r in search_resp.data["results"]] == [p_asd.id]

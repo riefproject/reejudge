@@ -6,6 +6,7 @@ from reejudge.modules.problems.controllers import (
     AdminCourseHtmlBlocksController,
     AdminCourseProblemsController,
     AdminCourseProblemsSyncController,
+    AdminMyProblemsController,
     AdminProblemAutoPopulateController,
     AdminProblemConfigController,
     ProblemByUsageKeyController,
@@ -16,6 +17,11 @@ urlpatterns = [
         "problems/by-usage-key/",
         ProblemByUsageKeyController.as_view(),
         name="reejudge-problem-by-usage-key",
+    ),
+    path(
+        "admin/my-problems/",
+        AdminMyProblemsController.as_view(),
+        name="reejudge-admin-my-problems",
     ),
     path(
         "admin/courses/<str:course_id>/problems/",

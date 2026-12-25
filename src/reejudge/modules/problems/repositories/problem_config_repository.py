@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
@@ -130,13 +132,31 @@ class ProblemConfigRepository:
     def count_by_course(self, course_id: str) -> int:
         return int(ProblemConfig.objects.for_course(course_id).count())
 
+    def list_distinct_course_ids(self) -> list[str]:
+        return list(
+            ProblemConfig.objects.values_list("course_id", flat=True)
+            .distinct()
+            .order_by("course_id")
+        )
+
     def search_directory(
         self,
         course_id: str,
         filters: ProblemDirectoryFilterDTO,
     ) -> ProblemDirectoryPageDTO:
-        base_qs = ProblemConfig.objects.for_course(course_id).filter_directory(
+        return self.search_directory_for_courses([course_id], filters)
+
+    def search_directory_for_courses(
+        self,
+        course_ids: Sequence[str],
+        filters: ProblemDirectoryFilterDTO,
+    ) -> ProblemDirectoryPageDTO:
+        if not course_ids:
+            return ProblemDirectoryPageDTO(total_count=0, results=())
+        base_qs = ProblemConfig.objects.filter(course_id__in=course_ids).filter_directory(
             problem_id=filters.problem_id,
+            exclude_problem_id=filters.exclude_problem_id,
+            has_active_bundle=filters.has_active_bundle,
             title=filters.title,
             course=filters.course,
             chapter=filters.chapter,

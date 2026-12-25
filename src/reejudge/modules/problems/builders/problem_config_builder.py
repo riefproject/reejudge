@@ -23,6 +23,8 @@ class ProblemConfigQuerySet(models.QuerySet):
         self,
         *,
         problem_id: int | None = None,
+        exclude_problem_id: int | None = None,
+        has_active_bundle: bool | None = None,
         title: str | None = None,
         course: str | None = None,
         chapter: str | None = None,
@@ -32,6 +34,10 @@ class ProblemConfigQuerySet(models.QuerySet):
         qs = self
         if problem_id is not None:
             qs = qs.filter(id=problem_id)
+        if exclude_problem_id is not None:
+            qs = qs.exclude(id=exclude_problem_id)
+        if has_active_bundle is not None:
+            qs = qs.filter(active_bundle_id__isnull=not has_active_bundle)
         if title:
             qs = qs.filter(title__icontains=title)
         if course:

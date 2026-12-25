@@ -18,6 +18,8 @@ class CourseProblemBlockDTO:
 @dataclass(frozen=True, slots=True)
 class ProblemDirectoryFilterDTO:
     problem_id: int | None = None
+    exclude_problem_id: int | None = None
+    has_active_bundle: bool | None = None
     title: str | None = None
     course: str | None = None
     chapter: str | None = None
@@ -32,6 +34,8 @@ class ProblemDirectoryFilterDTO:
             value is not None and value != ""
             for value in (
                 self.problem_id,
+                self.exclude_problem_id,
+                self.has_active_bundle,
                 self.title,
                 self.course,
                 self.chapter,

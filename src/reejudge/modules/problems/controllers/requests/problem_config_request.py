@@ -68,6 +68,8 @@ class CourseHtmlBlocksQuerySerializer(serializers.Serializer):
 
 class AdminCourseProblemsQuerySerializer(serializers.Serializer):
     problem_id = serializers.IntegerField(required=False, min_value=1)
+    exclude_problem_id = serializers.IntegerField(required=False, min_value=1)
+    has_active_bundle = serializers.BooleanField(required=False, allow_null=True, default=None)
     title = serializers.CharField(required=False, allow_blank=True)
     course = serializers.CharField(required=False, allow_blank=True)
     chapter = serializers.CharField(required=False, allow_blank=True)
