@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from reejudge.core.enums import LanguageCode, StatementLinkStatus
+from reejudge.core.enums import LanguageCode, StatementFormat
 from reejudge.modules.problems.helpers.starter_code_helper import filter_starter_code_for_languages
 from reejudge.modules.submissions.dtos.editor_state_dto import (
     EditorStateDTO,
@@ -18,9 +18,12 @@ def resolve_editor_state(
     allowed_languages: Sequence[str],
     starter_code: Mapping[str, str],
     latest_submissions: Mapping[str, LatestLanguageSubmissionDTO],
-    statement_usage_key: str | None = None,
-    statement_html: str | None = None,
-    statement_status: str = StatementLinkStatus.UNLINKED.value,
+    bank_problem_id: int = 0,
+    is_grading_overridden: bool = False,
+    time_limit_ms: int = 2000,
+    memory_limit_kb: int = 262144,
+    statement_format: str = StatementFormat.MARKDOWN.value,
+    statement_html: str = "",
 ) -> EditorStateDTO:
     allowed_tuple = tuple(allowed_languages)
     filtered_starter = filter_starter_code_for_languages(starter_code, allowed_tuple)
@@ -83,7 +86,10 @@ def resolve_editor_state(
         last_submitted_at=last_submitted_at,
         initial_code_by_language=initial_by_language,
         starter_code=filtered_starter,
-        statement_usage_key=statement_usage_key,
+        bank_problem_id=bank_problem_id,
+        is_grading_overridden=is_grading_overridden,
+        time_limit_ms=time_limit_ms,
+        memory_limit_kb=memory_limit_kb,
+        statement_format=statement_format,
         statement_html=statement_html,
-        statement_status=statement_status,
     )

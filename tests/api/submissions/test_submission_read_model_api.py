@@ -43,8 +43,9 @@ def test_submission_read_model_lifecycle_filters_and_metadata_sync() -> None:
         manifest_json={"test_groups": []},
         uploaded_by_user_id=staff.id,
     )
-    p1.active_bundle = bundle
-    p1.save(update_fields=["active_bundle"])
+    spec = p1.effective_grading_spec
+    spec.active_bundle = bundle
+    spec.save(update_fields=["active_bundle"])
 
     repo = SubmissionRepository()
     s1 = repo.create_official_submission_with_run(

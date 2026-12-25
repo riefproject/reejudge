@@ -8,7 +8,12 @@ from reejudge.modules.contests.models import (
     ContestVirtualSession,
 )
 from reejudge.modules.grading.models import GradingRun, GradingTelemetry, UserProblemScore
-from reejudge.modules.problems.models import ProblemConfig
+from reejudge.modules.problems.models import (
+    BankProblem,
+    BankProblemAsset,
+    GradingSpec,
+    ProblemConfig,
+)
 from reejudge.modules.submissions.models import (
     CustomRun,
     Submission,
@@ -17,12 +22,15 @@ from reejudge.modules.submissions.models import (
 )
 
 __all__ = [
+    "BankProblem",
+    "BankProblemAsset",
     "Contest",
     "ContestClarification",
     "ContestProblem",
     "ContestVirtualSession",
     "CustomRun",
     "GradingRun",
+    "GradingSpec",
     "GradingTelemetry",
     "ProblemConfig",
     "Submission",

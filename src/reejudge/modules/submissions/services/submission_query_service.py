@@ -6,13 +6,11 @@ from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.problems.helpers import (
     mask_verdict_payload,
     resolve_effective_deadline,
-    resolve_statement_state,
     should_mask_correctness,
 )
 from reejudge.modules.problems.interfaces import (
     ContestDeadlineResolverPort,
     ProblemConfigRepositoryPort,
-    StatementStorePort,
 )
 from reejudge.modules.problems.repositories import ProblemConfigRepository
 from reejudge.modules.submissions.dtos import (
@@ -69,7 +67,6 @@ class SubmissionQueryService:
         problem_repo: ProblemConfigRepositoryPort | None = None,
         submission_repo: SubmissionRepositoryPort | None = None,
         contest_deadline_resolver: ContestDeadlineResolverPort | None = None,
-        statement_store: StatementStorePort | None = None,
     ) -> None:
         self._problem_repo: ProblemConfigRepositoryPort = (
             problem_repo if problem_repo is not None else ProblemConfigRepository()
@@ -78,7 +75,6 @@ class SubmissionQueryService:
             submission_repo if submission_repo is not None else SubmissionRepository()
         )
         self._contest_deadline_resolver = contest_deadline_resolver
-        self._statement_store = statement_store
 
     def list_problem_submissions_for_user(
         self,
@@ -247,23 +243,17 @@ class SubmissionQueryService:
             user_id,
             problem.allowed_languages,
         )
-        resolved_statement = (
-            self._statement_store.get_html_block(problem.statement_usage_key)
-            if self._statement_store is not None and problem.statement_usage_key
-            else None
-        )
-        statement_status, statement_html = resolve_statement_state(
-            problem.statement_usage_key,
-            resolved_statement,
-        )
         return resolve_editor_state(
             problem_id=problem.id,
             allowed_languages=problem.allowed_languages,
             starter_code=problem.starter_code,
             latest_submissions=latest_by_lang,
-            statement_usage_key=problem.statement_usage_key,
-            statement_html=statement_html,
-            statement_status=statement_status,
+            bank_problem_id=problem.bank_problem_id,
+            is_grading_overridden=problem.is_grading_overridden,
+            time_limit_ms=problem.time_limit_ms,
+            memory_limit_kb=problem.memory_limit_kb,
+            statement_format=problem.statement_format,
+            statement_html=problem.statement_html,
         )
 
     def resolve_course_id_for_problem(self, problem_id: int) -> str:

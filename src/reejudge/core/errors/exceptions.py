@@ -71,6 +71,12 @@ class ResourceNotFoundError(ReejudgeError):
     default_message = "Requested resource was not found."
 
 
+class ConflictError(ReejudgeError):
+    code = "CONFLICT"
+    http_status = 409
+    default_message = "Request conflicts with the current state of the resource."
+
+
 class NoActiveTestcaseBundleError(ReejudgeError):
     code = "NO_ACTIVE_TESTCASE_BUNDLE"
     http_status = 409

@@ -49,6 +49,7 @@ class CreateBundleRecordDTO:
     checker_language: str | None
     verification_status: str
     uploaded_by_user_id: int
+    grading_spec_id: int = 0
     verification_log: str | None = None
 
 
@@ -66,6 +67,7 @@ class BundleDTO:
     verification_log: str | None
     uploaded_by_user_id: int
     created_at: datetime
+    grading_spec_id: int = 0
     is_active: bool = False
 
 

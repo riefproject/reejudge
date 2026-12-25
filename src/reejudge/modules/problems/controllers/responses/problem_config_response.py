@@ -9,8 +9,6 @@ from reejudge.core.errors.error_response import (
 
 __all__ = [
     "AutoPopulatePlanResponseSerializer",
-    "CourseHtmlBlockOptionResponseSerializer",
-    "CourseHtmlBlocksResponseSerializer",
     "ErrorDetailResponseSerializer",
     "ErrorEnvelopeResponseSerializer",
     "GradingTestCasePlanResponseSerializer",
@@ -30,6 +28,9 @@ class ProblemDirectoryItemResponseSerializer(serializers.Serializer):
     chapter = serializers.CharField(allow_blank=True)
     slug = serializers.CharField()
     usage_key = serializers.CharField()
+    bank_problem_id = serializers.IntegerField()
+    is_grading_overridden = serializers.BooleanField()
+    shared_placement_count = serializers.IntegerField()
     has_active_bundle = serializers.BooleanField()
     active_bundle_id = serializers.IntegerField(allow_null=True)
     mode = serializers.CharField()
@@ -56,20 +57,6 @@ class ProblemDirectorySyncResponseSerializer(serializers.Serializer):
     total_problems = serializers.IntegerField()
 
 
-class CourseHtmlBlockOptionResponseSerializer(serializers.Serializer):
-    usage_key = serializers.CharField()
-    display_name = serializers.CharField()
-    parent_display_name = serializers.CharField(allow_blank=True)
-    visible_to_staff_only = serializers.BooleanField()
-    linked_problem_id = serializers.IntegerField(allow_null=True)
-    linked_problem_slug = serializers.CharField(allow_null=True)
-
-
-class CourseHtmlBlocksResponseSerializer(serializers.Serializer):
-    course_id = serializers.CharField()
-    blocks = CourseHtmlBlockOptionResponseSerializer(many=True)
-
-
 class GradingTestCasePlanResponseSerializer(serializers.Serializer):
     input = serializers.CharField()
     output = serializers.CharField(allow_blank=True)
@@ -93,18 +80,21 @@ class ProblemSummaryResponseSerializer(serializers.Serializer):
     slug = serializers.CharField()
     title = serializers.CharField(allow_blank=True)
     chapter = serializers.CharField(allow_blank=True)
+    bank_problem_id = serializers.IntegerField()
+    is_grading_overridden = serializers.BooleanField()
     has_active_bundle = serializers.BooleanField()
     mode = serializers.CharField()
     grading_type = serializers.CharField()
     scoring_style = serializers.CharField()
+    time_limit_ms = serializers.IntegerField()
+    memory_limit_kb = serializers.IntegerField()
     allowed_languages = serializers.ListField(child=serializers.CharField())
     starter_code = serializers.DictField(child=serializers.CharField())
     allow_custom_run = serializers.BooleanField()
     max_score = serializers.FloatField()
     due_date = serializers.DateTimeField(allow_null=True)
-    statement_usage_key = serializers.CharField(allow_null=True)
-    statement_html = serializers.CharField(allow_null=True)
-    statement_status = serializers.CharField()
+    statement_format = serializers.CharField()
+    statement_html = serializers.CharField(allow_blank=True)
 
 
 class ProblemConfigResponseSerializer(serializers.Serializer):
@@ -114,9 +104,14 @@ class ProblemConfigResponseSerializer(serializers.Serializer):
     slug = serializers.CharField()
     title = serializers.CharField(allow_blank=True)
     chapter = serializers.CharField(allow_blank=True)
-    statement_usage_key = serializers.CharField(allow_null=True)
-    statement_html = serializers.CharField(allow_null=True)
-    statement_status = serializers.CharField()
+    bank_problem_id = serializers.IntegerField()
+    default_grading_spec_id = serializers.IntegerField()
+    effective_grading_spec_id = serializers.IntegerField()
+    is_grading_overridden = serializers.BooleanField()
+    shared_placement_count = serializers.IntegerField()
+    statement_format = serializers.CharField()
+    statement_source = serializers.CharField(allow_blank=True)
+    statement_html = serializers.CharField(allow_blank=True)
     active_bundle_id = serializers.IntegerField(allow_null=True)
     mode = serializers.CharField()
     grading_type = serializers.CharField()

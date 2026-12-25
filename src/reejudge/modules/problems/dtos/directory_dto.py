@@ -59,6 +59,9 @@ class ProblemDirectoryItemDTO:
     grading_type: str
     scoring_style: str
     updated_at: datetime
+    bank_problem_id: int = 0
+    is_grading_overridden: bool = False
+    shared_placement_count: int = 1
 
 
 @dataclass(frozen=True, slots=True)

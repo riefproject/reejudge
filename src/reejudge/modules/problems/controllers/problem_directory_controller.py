@@ -32,8 +32,8 @@ _PROBLEM_DIRECTORY_SORT_FIELDS: dict[str, str] = {
     "chapter": "chapter",
     "slug": "slug",
     "mode": "mode",
-    "grading_type": "grading_type",
-    "scoring_style": "scoring_style",
+    "grading_type": "effective_grading_type",
+    "scoring_style": "effective_scoring_style",
     "updated_at": "updated_at",
 }
 

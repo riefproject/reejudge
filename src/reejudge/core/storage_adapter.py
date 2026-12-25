@@ -25,3 +25,28 @@ class DjangoBundleStorageAdapter:
 
     def exists(self, storage_path: str) -> bool:
         return bool(self._storage.exists(storage_path))
+
+
+class DjangoStatementAssetStorageAdapter:
+    def __init__(self, storage: Storage | None = None) -> None:
+        self._storage: Storage = storage if storage is not None else default_storage
+
+    @staticmethod
+    def build_storage_path(bank_problem_id: int, storage_filename: str) -> str:
+        return f"reejudge/statements/{bank_problem_id}/{storage_filename}"
+
+    def save_asset(self, bank_problem_id: int, storage_filename: str, content: bytes) -> str:
+        storage_path = self.build_storage_path(bank_problem_id, storage_filename)
+        if not self._storage.exists(storage_path):
+            self._storage.save(storage_path, ContentFile(content))
+        return storage_path
+
+    def open_asset(self, storage_path: str) -> BinaryIO:
+        return cast(BinaryIO, self._storage.open(storage_path, "rb"))
+
+    def exists(self, storage_path: str) -> bool:
+        return bool(self._storage.exists(storage_path))
+
+    def delete_asset(self, storage_path: str) -> None:
+        if self._storage.exists(storage_path):
+            self._storage.delete(storage_path)

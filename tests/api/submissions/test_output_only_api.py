@@ -65,7 +65,7 @@ def test_output_only_inputs_download_and_zip_or_json_submission(tmp_path: Path) 
             )()
         )
         assert bundle_dto.verification_status == BundleVerificationStatus.READY.value
-        assert TestcaseBundle.objects.filter(problem=problem).count() == 1
+        assert TestcaseBundle.objects.for_problem(problem.id).count() == 1
 
         client = APIClient()
         client.force_authenticate(user=learner)

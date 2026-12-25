@@ -7,7 +7,6 @@ from rest_framework.response import Response
 
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
-from reejudge.edx_bridge.statement_store import OpenEdxStatementStore
 from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
 from reejudge.modules.problems.controllers.requests import (
     AutoPopulateRequestSerializer,
@@ -42,11 +41,7 @@ class ProblemByUsageKeyController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._service = (
-            service
-            if service is not None
-            else ProblemConfigService(statement_store=OpenEdxStatementStore())
-        )
+        self._service = service if service is not None else ProblemConfigService()
 
     def get_course_id(self, request: Request) -> str:
         usage_key = request.query_params.get("usage_key", "")
@@ -88,7 +83,6 @@ class AdminProblemConfigController(ReejudgeAPIView):
             if service is not None
             else ProblemConfigService(
                 manifest_port=BundleManifestPlanAdapter(),
-                statement_store=OpenEdxStatementStore(),
                 metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
             )
         )
@@ -123,10 +117,12 @@ class AdminProblemConfigController(ReejudgeAPIView):
         request_serializer = UpdateProblemConfigRequestSerializer(data=request.data)
         request_serializer.is_valid(raise_exception=True)
         actor_user_id = int(request.user.id or 0)
+        actor_is_global_staff = bool(request.user.is_staff or request.user.is_superuser)
         updated = self._service.update_admin_config(
             problem_id,
             request_serializer.to_dto(),
             actor_user_id=actor_user_id,
+            actor_is_global_staff=actor_is_global_staff,
         )
         response_serializer = ProblemConfigResponseSerializer(updated)
         return Response(response_serializer.data, status=status.HTTP_200_OK)
@@ -145,6 +141,7 @@ class AdminProblemConfigController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
         examples=[
             UPDATE_PROBLEM_CONFIG_REQUEST_EXAMPLE,
@@ -170,6 +167,7 @@ class AdminProblemConfigController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
     )
     def patch(self, request: Request, problem_id: int) -> Response:
@@ -190,7 +188,6 @@ class AdminProblemAutoPopulateController(ReejudgeAPIView):
             if service is not None
             else ProblemConfigService(
                 manifest_port=BundleManifestPlanAdapter(),
-                statement_store=OpenEdxStatementStore(),
                 metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
             )
         )

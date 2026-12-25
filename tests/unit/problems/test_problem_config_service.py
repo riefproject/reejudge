@@ -59,7 +59,10 @@ class InMemoryProblemConfigRepository:
         self,
         problem_id: int,
         dto: UpdateProblemConfigDTO,
+        *,
+        rendered_statement: tuple[str, str, str] | None = None,
     ) -> ProblemConfigDTO | None:
+        del rendered_statement
         current = self._items.get(problem_id)
         if current is None:
             return None

@@ -3,12 +3,20 @@ from __future__ import annotations
 from django.urls import path
 
 from reejudge.modules.problems.controllers import (
-    AdminCourseHtmlBlocksController,
+    AdminBankProblemAssetDeleteController,
+    AdminBankProblemAssetsController,
+    AdminBankProblemDetailController,
+    AdminBankProblemsController,
     AdminCourseProblemsController,
     AdminCourseProblemsSyncController,
     AdminMyProblemsController,
+    AdminPlacementAttachBankProblemController,
+    AdminPlacementForkBankProblemController,
+    AdminPlacementGradingOverrideController,
     AdminProblemAutoPopulateController,
     AdminProblemConfigController,
+    AdminStatementPreviewController,
+    BankProblemAssetServeController,
     ProblemByUsageKeyController,
 )
 
@@ -17,6 +25,36 @@ urlpatterns = [
         "problems/by-usage-key/",
         ProblemByUsageKeyController.as_view(),
         name="reejudge-problem-by-usage-key",
+    ),
+    path(
+        "bank-problems/<int:bank_problem_id>/assets/<str:filename>/",
+        BankProblemAssetServeController.as_view(),
+        name="reejudge-bank-problem-asset-serve",
+    ),
+    path(
+        "admin/bank-problems/",
+        AdminBankProblemsController.as_view(),
+        name="reejudge-admin-bank-problems",
+    ),
+    path(
+        "admin/bank-problems/preview-statement/",
+        AdminStatementPreviewController.as_view(),
+        name="reejudge-admin-bank-problem-preview-statement",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/",
+        AdminBankProblemDetailController.as_view(),
+        name="reejudge-admin-bank-problem-detail",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/assets/",
+        AdminBankProblemAssetsController.as_view(),
+        name="reejudge-admin-bank-problem-assets",
+    ),
+    path(
+        "admin/bank-problems/<int:bank_problem_id>/assets/<int:asset_id>/",
+        AdminBankProblemAssetDeleteController.as_view(),
+        name="reejudge-admin-bank-problem-asset-delete",
     ),
     path(
         "admin/my-problems/",
@@ -34,11 +72,6 @@ urlpatterns = [
         name="reejudge-admin-course-problems-sync",
     ),
     path(
-        "admin/courses/<str:course_id>/html-blocks/",
-        AdminCourseHtmlBlocksController.as_view(),
-        name="reejudge-admin-course-html-blocks",
-    ),
-    path(
         "admin/problems/<int:problem_id>/config/",
         AdminProblemConfigController.as_view(),
         name="reejudge-admin-problem-config",
@@ -47,5 +80,20 @@ urlpatterns = [
         "admin/problems/<int:problem_id>/config/auto-populate/",
         AdminProblemAutoPopulateController.as_view(),
         name="reejudge-admin-problem-config-auto-populate",
+    ),
+    path(
+        "admin/problems/<int:problem_id>/attach-bank-problem/",
+        AdminPlacementAttachBankProblemController.as_view(),
+        name="reejudge-admin-problem-attach-bank-problem",
+    ),
+    path(
+        "admin/problems/<int:problem_id>/fork-bank-problem/",
+        AdminPlacementForkBankProblemController.as_view(),
+        name="reejudge-admin-problem-fork-bank-problem",
+    ),
+    path(
+        "admin/problems/<int:problem_id>/grading-override/",
+        AdminPlacementGradingOverrideController.as_view(),
+        name="reejudge-admin-problem-grading-override",
     ),
 ]

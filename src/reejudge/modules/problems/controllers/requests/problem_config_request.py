@@ -6,11 +6,13 @@ from rest_framework import serializers
 
 from reejudge.core.enums import (
     CheckerType,
+    GradingEditScope,
     GradingPolicy,
     ProblemGradingType,
     ProblemMode,
     ScoringStyle,
     ShowCorrectness,
+    StatementFormat,
 )
 from reejudge.core.helpers.time_helper import to_utc
 from reejudge.modules.problems.dtos.problem_config_dto import (
@@ -55,17 +57,6 @@ class UsageKeyQuerySerializer(serializers.Serializer):
     )
 
 
-class CourseHtmlBlocksQuerySerializer(serializers.Serializer):
-    problem_id = serializers.IntegerField(
-        required=False,
-        min_value=1,
-        help_text=(
-            "Optional numeric problem_id to restrict HTML block options to the same Open edX "
-            "unit (vertical) as the problem."
-        ),
-    )
-
-
 class AdminCourseProblemsQuerySerializer(serializers.Serializer):
     problem_id = serializers.IntegerField(required=False, min_value=1)
     exclude_problem_id = serializers.IntegerField(required=False, min_value=1)
@@ -79,7 +70,7 @@ class AdminCourseProblemsQuerySerializer(serializers.Serializer):
         allow_blank=True,
         help_text=(
             "Case-insensitive search across title, chapter, slug, course_id, usage_key, "
-            "or numeric problem_id."
+            "or numeric problem_id / bank_problem_id."
         ),
     )
 
@@ -88,18 +79,23 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
     chapter = serializers.CharField(max_length=255, required=False, allow_blank=True)
-    statement_usage_key = serializers.CharField(
-        max_length=255,
+    statement_format = serializers.ChoiceField(
+        choices=[item.value for item in StatementFormat],
+        required=False,
+    )
+    statement_source = serializers.CharField(
         required=False,
         allow_blank=True,
-        allow_null=True,
-        help_text="Optional Open edX HTML XBlock usage_key linked as this problem's statement.",
+        trim_whitespace=False,
     )
-    restore_statement_visibility = serializers.BooleanField(
+    grading_edit_scope = serializers.ChoiceField(
+        choices=[item.value for item in GradingEditScope],
         required=False,
         help_text=(
-            "When unlinking or switching statement_usage_key, set visible_to_staff_only=False "
-            "on the previously linked HTML block."
+            "Controls how grading edits on a shared canonical bank problem are applied: "
+            "AUTO (reject with 409 if shared and not overridden), "
+            "OVERRIDE_PLACEMENT (auto-create unit override), or "
+            "UPDATE_BANK_DEFAULT (update bank default, owner/global staff only)."
         ),
     )
     mode = serializers.ChoiceField(
@@ -128,12 +124,12 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     allowed_languages = serializers.ListField(
         child=serializers.CharField(),
         required=False,
-        help_text="Non-empty subset of supported language codes: C, CPP20, PY312.",
+        help_text="Non-empty subset of supported language codes.",
     )
     starter_code = serializers.DictField(
         child=serializers.CharField(allow_blank=True, trim_whitespace=False),
         required=False,
-        help_text="Optional per-language starter code map (keys: C, CPP20, PY312).",
+        help_text="Optional per-language starter code map.",
     )
     max_score = serializers.FloatField(required=False)
     completion_threshold = serializers.FloatField(required=False)
@@ -166,8 +162,6 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
                 kwargs[key] = to_utc(value) if value is not None else None
             elif key in ("slug", "title", "chapter"):
                 kwargs[key] = value.strip()
-            elif key == "statement_usage_key":
-                kwargs[key] = value.strip() if isinstance(value, str) else value
             elif key == "test_data":
                 plan_kwargs["test_data"] = tuple(
                     GradingTestGroupPlanDTO(

@@ -10,8 +10,8 @@ from reejudge.modules.bundles.builders.testcase_bundle_builder import TestcaseBu
 class TestcaseBundle(models.Model):
     __test__ = False
 
-    problem = models.ForeignKey(
-        "reejudge.ProblemConfig",
+    grading_spec = models.ForeignKey(
+        "reejudge.GradingSpec",
         on_delete=models.CASCADE,
         related_name="bundles",
     )
@@ -37,7 +37,7 @@ class TestcaseBundle(models.Model):
         db_table = "oj_testcase_bundle"
         constraints = [
             models.UniqueConstraint(
-                fields=["problem", "sha256"],
-                name="uq_oj_bundle_problem_sha256",
+                fields=["grading_spec", "sha256"],
+                name="uq_oj_bundle_spec_sha256",
             ),
         ]

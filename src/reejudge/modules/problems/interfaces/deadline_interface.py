@@ -57,16 +57,28 @@ class ProblemConfigRepositoryPort(Protocol):
         block: CourseProblemBlockDTO,
     ) -> tuple[ProblemConfigDTO, bool, bool]: ...
 
-    def get_by_course_and_statement_usage_key(
-        self,
-        course_id: str,
-        statement_usage_key: str,
-    ) -> ProblemConfigDTO | None: ...
-
     def update_config(
         self,
         problem_id: int,
         dto: UpdateProblemConfigDTO,
+        *,
+        rendered_statement: tuple[str, str, str] | None = None,
+    ) -> ProblemConfigDTO | None: ...
+
+    def attach_to_bank_problem(
+        self,
+        problem_id: int,
+        bank_problem_id: int,
+        *,
+        reset_override: bool = True,
+    ) -> ProblemConfigDTO | None: ...
+
+    def set_grading_spec_override(
+        self,
+        problem_id: int,
+        grading_spec_id: int | None,
     ) -> ProblemConfigDTO | None: ...
 
     def set_active_bundle(self, problem_id: int, bundle_id: int) -> None: ...
+
+    def set_active_bundle_for_spec(self, grading_spec_id: int, bundle_id: int) -> None: ...

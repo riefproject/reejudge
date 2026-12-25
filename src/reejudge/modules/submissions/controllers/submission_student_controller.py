@@ -24,7 +24,6 @@ from reejudge.core.interfaces.access_interface import (
 from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaff
 from reejudge.core.views import ReejudgeAPIView
-from reejudge.edx_bridge.statement_store import OpenEdxStatementStore
 from reejudge.modules.submissions.controllers.requests import (
     CustomRunRequestSerializer,
     OutputOnlySubmitRequestSerializer,
@@ -504,9 +503,7 @@ class ProblemEditorStateController(ReejudgeAPIView):
     ) -> None:
         super().__init__(**kwargs)
         self._query_service = (
-            query_service
-            if query_service is not None
-            else SubmissionQueryService(statement_store=OpenEdxStatementStore())
+            query_service if query_service is not None else SubmissionQueryService()
         )
 
     def get_course_id(self, request: Request) -> str:

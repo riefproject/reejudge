@@ -4,10 +4,11 @@ from reejudge.modules.bundles.dtos.bundle_dto import BundleDTO, CreateBundleReco
 from reejudge.modules.bundles.models.testcase_bundle_model import TestcaseBundle
 
 
-def _to_dto(instance: TestcaseBundle) -> BundleDTO:
+def _to_dto(instance: TestcaseBundle, *, problem_id: int = 0) -> BundleDTO:
     return BundleDTO(
         id=instance.id,
-        problem_id=instance.problem_id,
+        problem_id=problem_id,
+        grading_spec_id=instance.grading_spec_id,
         sha256=instance.sha256,
         storage_path=instance.storage_path,
         archive_size_bytes=instance.archive_size_bytes,
@@ -26,28 +27,55 @@ class TestcaseBundleRepository:
         instance = TestcaseBundle.objects.filter(id=bundle_id).first()
         return _to_dto(instance) if instance is not None else None
 
-    def get_by_problem_and_sha256(self, problem_id: int, sha256: str) -> BundleDTO | None:
-        instance = TestcaseBundle.objects.by_problem_and_sha256(problem_id, sha256).first()
+    def get_by_spec_and_sha256(self, grading_spec_id: int, sha256: str) -> BundleDTO | None:
+        instance = TestcaseBundle.objects.by_grading_spec_and_sha256(
+            grading_spec_id,
+            sha256,
+        ).first()
         return _to_dto(instance) if instance is not None else None
 
+    def get_by_problem_and_sha256(self, problem_id: int, sha256: str) -> BundleDTO | None:
+        instance = TestcaseBundle.objects.by_problem_and_sha256(problem_id, sha256).first()
+        return _to_dto(instance, problem_id=problem_id) if instance is not None else None
+
     def create_bundle(self, dto: CreateBundleRecordDTO) -> BundleDTO:
-        instance = TestcaseBundle.objects.create(
-            problem_id=dto.problem_id,
-            sha256=dto.sha256.lower(),
-            storage_path=dto.storage_path,
-            archive_size_bytes=dto.archive_size_bytes,
-            file_count=dto.file_count,
-            manifest_json=dto.manifest_json,
-            checker_language=dto.checker_language,
-            verification_status=dto.verification_status,
-            verification_log=dto.verification_log,
-            uploaded_by_user_id=dto.uploaded_by_user_id,
+        if dto.grading_spec_id > 0:
+            instance = TestcaseBundle.objects.create(
+                grading_spec_id=dto.grading_spec_id,
+                sha256=dto.sha256.lower(),
+                storage_path=dto.storage_path,
+                archive_size_bytes=dto.archive_size_bytes,
+                file_count=dto.file_count,
+                manifest_json=dto.manifest_json,
+                checker_language=dto.checker_language,
+                verification_status=dto.verification_status,
+                verification_log=dto.verification_log,
+                uploaded_by_user_id=dto.uploaded_by_user_id,
+            )
+        else:
+            instance = TestcaseBundle.objects.create(
+                problem_id=dto.problem_id,
+                sha256=dto.sha256.lower(),
+                storage_path=dto.storage_path,
+                archive_size_bytes=dto.archive_size_bytes,
+                file_count=dto.file_count,
+                manifest_json=dto.manifest_json,
+                checker_language=dto.checker_language,
+                verification_status=dto.verification_status,
+                verification_log=dto.verification_log,
+                uploaded_by_user_id=dto.uploaded_by_user_id,
+            )
+        return _to_dto(instance, problem_id=dto.problem_id)
+
+    def list_for_spec(self, grading_spec_id: int) -> list[BundleDTO]:
+        queryset = TestcaseBundle.objects.for_grading_spec(grading_spec_id).order_by(
+            "-created_at", "-id"
         )
-        return _to_dto(instance)
+        return [_to_dto(item) for item in queryset]
 
     def list_for_problem(self, problem_id: int) -> list[BundleDTO]:
         queryset = TestcaseBundle.objects.for_problem(problem_id).order_by("-created_at", "-id")
-        return [_to_dto(item) for item in queryset]
+        return [_to_dto(item, problem_id=problem_id) for item in queryset]
 
     def update_verification_status(
         self,

@@ -27,6 +27,9 @@ from reejudge.models import (
 def test_all_ten_models_use_oj_table_prefix_and_no_auth_user_fk() -> None:
     app_models = list(apps.get_app_config("reejudge").get_models())
     expected_tables = {
+        "oj_bank_problem",
+        "oj_bank_problem_asset",
+        "oj_grading_spec",
         "oj_problem_config",
         "oj_testcase_bundle",
         "oj_submission",

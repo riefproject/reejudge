@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 
-from reejudge.core.enums import ProblemGradingType, StatementLinkStatus
+from reejudge.core.enums import GradingEditScope, ProblemGradingType, StatementFormat
 from reejudge.core.types import UNSET, MaybeUnset
 
 
@@ -73,9 +73,14 @@ class ProblemConfigDTO:
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
     chapter: str = ""
-    statement_usage_key: str | None = None
-    statement_html: str | None = None
-    statement_status: str = StatementLinkStatus.UNLINKED.value
+    bank_problem_id: int = 0
+    default_grading_spec_id: int = 0
+    effective_grading_spec_id: int = 0
+    is_grading_overridden: bool = False
+    shared_placement_count: int = 1
+    statement_format: str = StatementFormat.MARKDOWN.value
+    statement_source: str = ""
+    statement_html: str = ""
     test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
     subtask_points: tuple[float, ...] = ()
     custom_scorer_file: str = ""
@@ -99,9 +104,12 @@ class ProblemSummaryDTO:
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
     chapter: str = ""
-    statement_usage_key: str | None = None
-    statement_html: str | None = None
-    statement_status: str = StatementLinkStatus.UNLINKED.value
+    bank_problem_id: int = 0
+    is_grading_overridden: bool = False
+    time_limit_ms: int = 2000
+    memory_limit_kb: int = 262144
+    statement_format: str = StatementFormat.MARKDOWN.value
+    statement_html: str = ""
     test_data: tuple[GradingTestGroupPlanDTO, ...] = ()
     subtask_points: tuple[float, ...] = ()
     custom_scorer_file: str = ""
@@ -113,8 +121,8 @@ class UpdateProblemConfigDTO:
     slug: MaybeUnset[str] = UNSET
     title: MaybeUnset[str] = UNSET
     chapter: MaybeUnset[str] = UNSET
-    statement_usage_key: MaybeUnset[str | None] = UNSET
-    restore_statement_visibility: MaybeUnset[bool] = UNSET
+    statement_format: MaybeUnset[str] = UNSET
+    statement_source: MaybeUnset[str] = UNSET
     mode: MaybeUnset[str] = UNSET
     grading_type: MaybeUnset[str] = UNSET
     scoring_style: MaybeUnset[str] = UNSET
@@ -132,13 +140,14 @@ class UpdateProblemConfigDTO:
     show_correctness: MaybeUnset[str] = UNSET
     due_date: MaybeUnset[datetime | None] = UNSET
     reject_late_submissions: MaybeUnset[bool] = UNSET
+    grading_edit_scope: str = GradingEditScope.AUTO.value
     grading_plan: UpdateGradingPlanDTO | None = None
 
     def provided_changes(self) -> dict[str, object]:
         return {
             item.name: value
             for item in fields(self)
-            if item.name not in ("grading_plan", "restore_statement_visibility")
+            if item.name not in ("grading_plan", "grading_edit_scope")
             and (value := getattr(self, item.name)) is not UNSET
         }
 

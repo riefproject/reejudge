@@ -59,8 +59,9 @@ def _seed_problem_and_submissions() -> tuple[ProblemConfig, list[int]]:
         manifest_json={"schema_version": 1, "mode": "BATCH", "subtasks": [], "test_groups": []},
         uploaded_by_user_id=1,
     )
-    problem.active_bundle = bundle
-    problem.save(update_fields=["active_bundle"])
+    spec = problem.effective_grading_spec
+    spec.active_bundle = bundle
+    spec.save(update_fields=["active_bundle"])
 
     repo = SubmissionRepository()
     ids: list[int] = []

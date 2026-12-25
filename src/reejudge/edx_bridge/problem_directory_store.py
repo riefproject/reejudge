@@ -1,16 +1,69 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
+from typing import Protocol
 
-from reejudge.edx_bridge.statement_store import (
-    _default_modulestore,
-    _draft_branch_context,
-    _ModulestoreLike,
-    _parse_course_key,
-    _parse_usage_key,
-)
 from reejudge.modules.problems.dtos.directory_dto import CourseProblemBlockDTO
+
+
+class _ModulestoreLike(Protocol):
+    def get_items(
+        self,
+        course_key: object,
+        *,
+        qualifiers: dict[str, str] | None = None,
+    ) -> Iterable[object]: ...
+
+    def get_item(self, usage_key: object) -> object: ...
+
+
+def _default_modulestore() -> _ModulestoreLike | None:
+    try:
+        from xmodule.modulestore.django import modulestore  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    return modulestore()  # type: ignore[no-any-return]
+
+
+def _parse_course_key(course_id: str) -> object | None:
+    try:
+        from opaque_keys.edx.keys import CourseKey  # type: ignore[import-not-found]
+    except ImportError:
+        return course_id
+    try:
+        return CourseKey.from_string(course_id)
+    except Exception:
+        return None
+
+
+def _parse_usage_key(usage_key: str) -> object | None:
+    try:
+        from opaque_keys.edx.keys import UsageKey  # type: ignore[import-not-found]
+    except ImportError:
+        return usage_key
+    try:
+        return UsageKey.from_string(usage_key)
+    except Exception:
+        return None
+
+
+def _draft_branch_context(
+    store: _ModulestoreLike,
+    course_key: object | None,
+) -> AbstractContextManager[object]:
+    branch_setting = getattr(store, "branch_setting", None)
+    if course_key is None or not callable(branch_setting):
+        return nullcontext()
+    try:
+        from xmodule.modulestore import ModuleStoreEnum  # type: ignore[import-not-found]
+
+        branch: object = ModuleStoreEnum.Branch.draft_preferred
+    except ImportError:
+        branch = "draft-preferred"
+    return branch_setting(branch, course_key)  # type: ignore[no-any-return]
+
 
 logger = logging.getLogger(__name__)
 

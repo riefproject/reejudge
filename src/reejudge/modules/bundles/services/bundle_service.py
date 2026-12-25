@@ -18,6 +18,7 @@ from reejudge.core.constants import (
 from reejudge.core.enums import BundleVerificationStatus, JobPriority
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
+    ConflictError,
     InvalidPayloadError,
     InvalidZipArchiveError,
     PermissionDeniedError,
@@ -117,6 +118,7 @@ class BundleService:
 
     def upload_bundle(self, dto: UploadBundleInputDTO) -> BundleDTO:
         problem = self._require_problem(dto.problem_id)
+        self._assert_bundle_writable(problem)
 
         max_archive = int(
             getattr(settings, "REEJUDGE_MAX_ZIP_ARCHIVE_BYTES", DEFAULT_MAX_ZIP_ARCHIVE_BYTES)
@@ -181,6 +183,7 @@ class BundleService:
             )
 
         target = self._require_problem(dto.target_problem_id)
+        self._assert_bundle_writable(target)
         source = self._require_problem(dto.source_problem_id)
 
         if not self._access_port.is_course_staff(actor_user, target.course_id):
@@ -214,12 +217,12 @@ class BundleService:
                 source_bundle = self._bundle_repo.get_by_id(source.active_bundle_id)
                 if source_bundle is not None:
                     copied_bundle = self._clone_or_reuse_bundle(
-                        target_problem_id=target.id,
+                        target_problem=target,
                         source_bundle=source_bundle,
                         actor_user_id=dto.actor_user_id,
                     )
                     self._problem_repo.set_active_bundle(target.id, copied_bundle.id)
-                    copied_bundle = replace(copied_bundle, is_active=True)
+                    copied_bundle = replace(copied_bundle, problem_id=target.id, is_active=True)
 
         return CopyFromProblemOutputDTO(
             target_problem_id=target.id,
@@ -231,10 +234,12 @@ class BundleService:
     def upload_bundle_file(self, dto: UploadBundleFileInputDTO) -> BundleDTO:
         if dto.bundle_id is not None:
             problem, bundle, zip_bytes = self._require_bundle_zip(dto.problem_id, dto.bundle_id)
+            self._assert_bundle_writable(problem)
             files = read_zip_archive_files(zip_bytes)
             base_manifest: dict[str, object] = bundle.manifest_json
         else:
             problem, files, base_manifest = self._load_latest_problem_files(dto.problem_id)
+            self._assert_bundle_writable(problem)
 
         normalized_path = normalize_uploaded_bundle_file_path(dto.path)
         validate_file_collection_update(
@@ -320,6 +325,7 @@ class BundleService:
 
     def delete_bundle_file(self, dto: DeleteBundleFileInputDTO) -> BundleDTO:
         problem, bundle, zip_bytes = self._require_bundle_zip(dto.problem_id, dto.bundle_id)
+        self._assert_bundle_writable(problem)
         files = read_zip_archive_files(zip_bytes)
         if dto.scope is not None:
             remaining = {
@@ -413,9 +419,17 @@ class BundleService:
         draft_error: str | None = None,
         require_verification: bool = True,
     ) -> BundleDTO:
-        existing = self._bundle_repo.get_by_problem_and_sha256(problem.id, sha256)
+        existing = (
+            self._bundle_repo.get_by_spec_and_sha256(problem.effective_grading_spec_id, sha256)
+            if problem.effective_grading_spec_id > 0
+            and hasattr(self._bundle_repo, "get_by_spec_and_sha256")
+            else self._bundle_repo.get_by_problem_and_sha256(problem.id, sha256)
+        )
         if existing is not None:
-            return self._handle_existing_bundle(problem, existing, bundle_bytes)
+            return replace(
+                self._handle_existing_bundle(problem, existing, bundle_bytes),
+                problem_id=problem.id,
+            )
 
         checker_language = extract_checker_language(manifest)
         communicator_language = extract_communicator_language(manifest)
@@ -431,6 +445,7 @@ class BundleService:
         storage_path = self._storage.save_bundle(problem.id, sha256, bundle_bytes)
         record = CreateBundleRecordDTO(
             problem_id=problem.id,
+            grading_spec_id=problem.effective_grading_spec_id,
             sha256=sha256,
             storage_path=storage_path,
             archive_size_bytes=len(bundle_bytes),
@@ -543,7 +558,28 @@ class BundleService:
                 details={"sha256": sha256},
             )
         normalized_sha = sha256.lower()
-        bundle = self._bundle_repo.get_by_problem_and_sha256(problem_id, normalized_sha)
+        bundle: BundleDTO | None = None
+        problem = self._problem_repo.get_by_id(problem_id)
+        if (
+            problem is not None
+            and problem.effective_grading_spec_id > 0
+            and hasattr(self._bundle_repo, "get_by_spec_and_sha256")
+        ):
+            bundle = self._bundle_repo.get_by_spec_and_sha256(
+                problem.effective_grading_spec_id,
+                normalized_sha,
+            )
+            if (
+                bundle is None
+                and problem.default_grading_spec_id > 0
+                and problem.default_grading_spec_id != problem.effective_grading_spec_id
+            ):
+                bundle = self._bundle_repo.get_by_spec_and_sha256(
+                    problem.default_grading_spec_id,
+                    normalized_sha,
+                )
+        if bundle is None:
+            bundle = self._bundle_repo.get_by_problem_and_sha256(problem_id, normalized_sha)
         if bundle is None or not self._storage.exists(bundle.storage_path):
             raise ResourceNotFoundError(
                 "Testcase bundle not found.",
@@ -572,6 +608,19 @@ class BundleService:
             )
         return problem
 
+    @staticmethod
+    def _assert_bundle_writable(problem: ProblemConfigDTO) -> None:
+        if problem.shared_placement_count > 1 and not problem.is_grading_overridden:
+            raise ConflictError(
+                "Test case bundle is shared with other units via the canonical bank problem. "
+                "Activate a Grading Override for this unit before modifying test cases.",
+                code="SHARED_PROBLEM_OVERRIDE_REQUIRED",
+                details={
+                    "bank_problem_id": problem.bank_problem_id,
+                    "shared_placement_count": problem.shared_placement_count,
+                },
+            )
+
     def _require_bundle_zip(
         self,
         problem_id: int,
@@ -579,7 +628,13 @@ class BundleService:
     ) -> tuple[ProblemConfigDTO, BundleDTO, bytes]:
         problem = self._require_problem(problem_id)
         bundle = self._bundle_repo.get_by_id(bundle_id)
-        if bundle is None or bundle.problem_id != problem_id:
+        is_owner = False
+        if bundle is not None:
+            if problem.effective_grading_spec_id > 0 and bundle.grading_spec_id > 0:
+                is_owner = bundle.grading_spec_id == problem.effective_grading_spec_id
+            else:
+                is_owner = bundle.problem_id == problem_id
+        if bundle is None or not is_owner:
             raise ResourceNotFoundError(
                 "Testcase bundle not found.",
                 details={"problem_id": problem_id, "bundle_id": bundle_id},
@@ -610,19 +665,28 @@ class BundleService:
     def _clone_or_reuse_bundle(
         self,
         *,
-        target_problem_id: int,
+        target_problem: ProblemConfigDTO,
         source_bundle: BundleDTO,
         actor_user_id: int,
     ) -> BundleDTO:
-        existing = self._bundle_repo.get_by_problem_and_sha256(
-            target_problem_id,
-            source_bundle.sha256,
+        existing = (
+            self._bundle_repo.get_by_spec_and_sha256(
+                target_problem.effective_grading_spec_id,
+                source_bundle.sha256,
+            )
+            if target_problem.effective_grading_spec_id > 0
+            and hasattr(self._bundle_repo, "get_by_spec_and_sha256")
+            else self._bundle_repo.get_by_problem_and_sha256(
+                target_problem.id,
+                source_bundle.sha256,
+            )
         )
         if existing is not None:
-            return existing
+            return replace(existing, problem_id=target_problem.id)
         return self._bundle_repo.create_bundle(
             CreateBundleRecordDTO(
-                problem_id=target_problem_id,
+                problem_id=target_problem.id,
+                grading_spec_id=target_problem.effective_grading_spec_id,
                 sha256=source_bundle.sha256,
                 storage_path=source_bundle.storage_path,
                 archive_size_bytes=source_bundle.archive_size_bytes,

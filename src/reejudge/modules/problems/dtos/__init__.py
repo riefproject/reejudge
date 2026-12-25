@@ -1,5 +1,18 @@
 from __future__ import annotations
 
+from reejudge.modules.problems.dtos.bank_problem_dto import (
+    BankProblemAssetDownloadDTO,
+    BankProblemAssetDTO,
+    BankProblemDTO,
+    BankProblemFilterDTO,
+    BankProblemListItemDTO,
+    BankProblemPageDTO,
+    BankProblemPlacementSummaryDTO,
+    CreateBankProblemDTO,
+    GradingSpecDTO,
+    UpdateBankProblemDTO,
+    UpdateGradingSpecDTO,
+)
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
     ProblemDirectoryFilterDTO,
@@ -18,19 +31,21 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
     UpdateGradingPlanDTO,
     UpdateProblemConfigDTO,
 )
-from reejudge.modules.problems.dtos.statement_dto import (
-    CourseHtmlBlockDTO,
-    HtmlBlockOptionDTO,
-    ResolvedStatementDTO,
-)
 
 __all__ = [
     "AutoPopulatePlanDTO",
-    "CourseHtmlBlockDTO",
+    "BankProblemAssetDTO",
+    "BankProblemAssetDownloadDTO",
+    "BankProblemDTO",
+    "BankProblemFilterDTO",
+    "BankProblemListItemDTO",
+    "BankProblemPageDTO",
+    "BankProblemPlacementSummaryDTO",
     "CourseProblemBlockDTO",
+    "CreateBankProblemDTO",
+    "GradingSpecDTO",
     "GradingTestCasePlanDTO",
     "GradingTestGroupPlanDTO",
-    "HtmlBlockOptionDTO",
     "MaskedVerdictDTO",
     "ProblemConfigDTO",
     "ProblemDirectoryFilterDTO",
@@ -39,7 +54,8 @@ __all__ = [
     "ProblemDirectorySyncResultDTO",
     "ProblemGradingPlanDTO",
     "ProblemSummaryDTO",
-    "ResolvedStatementDTO",
+    "UpdateBankProblemDTO",
     "UpdateGradingPlanDTO",
+    "UpdateGradingSpecDTO",
     "UpdateProblemConfigDTO",
 ]

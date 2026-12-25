@@ -118,7 +118,17 @@ class ScoreboardView(StrEnum):
     FROZEN = "FROZEN"
 
 
-class StatementLinkStatus(StrEnum):
-    UNLINKED = "UNLINKED"
-    LINKED = "LINKED"
-    MISSING = "MISSING"
+class StatementFormat(StrEnum):
+    MARKDOWN = "MARKDOWN"
+    HTML = "HTML"
+
+
+class BankProblemVisibility(StrEnum):
+    SHARED_STAFF = "SHARED_STAFF"
+    PRIVATE = "PRIVATE"
+
+
+class GradingEditScope(StrEnum):
+    AUTO = "AUTO"
+    OVERRIDE_PLACEMENT = "OVERRIDE_PLACEMENT"
+    UPDATE_BANK_DEFAULT = "UPDATE_BANK_DEFAULT"

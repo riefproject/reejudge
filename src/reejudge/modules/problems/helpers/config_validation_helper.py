@@ -11,6 +11,7 @@ from reejudge.core.enums import (
     ProblemMode,
     ScoringStyle,
     ShowCorrectness,
+    StatementFormat,
 )
 from reejudge.core.errors.exceptions import InvalidLanguageError, InvalidPayloadError
 from reejudge.core.types import is_set
@@ -39,6 +40,7 @@ _ENUM_FIELDS: dict[str, frozenset[str]] = {
     "grading_policy": frozenset(item.value for item in GradingPolicy),
     "checker_type": frozenset(item.value for item in CheckerType),
     "show_correctness": frozenset(item.value for item in ShowCorrectness),
+    "statement_format": frozenset(item.value for item in StatementFormat),
 }
 
 
@@ -62,9 +64,12 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
         ),
         title=config.title or config.slug,
         chapter=config.chapter,
-        statement_usage_key=config.statement_usage_key,
+        bank_problem_id=config.bank_problem_id,
+        is_grading_overridden=config.is_grading_overridden,
+        time_limit_ms=config.time_limit_ms,
+        memory_limit_kb=config.memory_limit_kb,
+        statement_format=config.statement_format,
         statement_html=config.statement_html,
-        statement_status=config.statement_status,
     )
 
 
@@ -86,6 +91,70 @@ def _is_positive_finite(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > 0.0
 
 
+def validate_grading_spec_values(
+    *,
+    grading_type: str | None = None,
+    scoring_style: str | None = None,
+    checker_type: str | None = None,
+    effective_checker_type: str,
+    float_epsilon: float | None = None,
+    has_float_epsilon: bool = False,
+    effective_float_epsilon: float | None = None,
+    time_limit_ms: int | None = None,
+    memory_limit_kb: int | None = None,
+    allowed_languages: tuple[str, ...] | None = None,
+    starter_code: dict[str, str] | None = None,
+    max_source_bytes: int = DEFAULT_MAX_SOURCE_BYTES,
+) -> None:
+    for field_name, val in (
+        ("grading_type", grading_type),
+        ("scoring_style", scoring_style),
+        ("checker_type", checker_type),
+    ):
+        if val is not None and val not in _ENUM_FIELDS[field_name]:
+            raise InvalidPayloadError(
+                f"Invalid value for {field_name}.",
+                details={"field": field_name, "allowed": sorted(_ENUM_FIELDS[field_name])},
+            )
+
+    if time_limit_ms is not None and not (MIN_TIME_LIMIT_MS <= time_limit_ms <= MAX_TIME_LIMIT_MS):
+        raise InvalidPayloadError(
+            f"time_limit_ms must be between {MIN_TIME_LIMIT_MS} and {MAX_TIME_LIMIT_MS}.",
+            details={"field": "time_limit_ms"},
+        )
+
+    if memory_limit_kb is not None and not (
+        MIN_MEMORY_LIMIT_KB <= memory_limit_kb <= MAX_MEMORY_LIMIT_KB
+    ):
+        raise InvalidPayloadError(
+            f"memory_limit_kb must be between {MIN_MEMORY_LIMIT_KB} and {MAX_MEMORY_LIMIT_KB}.",
+            details={"field": "memory_limit_kb"},
+        )
+
+    if allowed_languages is not None:
+        _validate_languages(allowed_languages)
+
+    if starter_code is not None:
+        validate_and_normalize_starter_code(
+            starter_code,
+            max_source_bytes=max_source_bytes,
+        )
+
+    if has_float_epsilon and float_epsilon is not None and not _is_positive_finite(float_epsilon):
+        raise InvalidPayloadError(
+            "float_epsilon must be greater than 0.",
+            details={"field": "float_epsilon"},
+        )
+
+    if effective_checker_type == CheckerType.FLOAT_EPSILON.value and not _is_positive_finite(
+        effective_float_epsilon
+    ):
+        raise InvalidPayloadError(
+            "float_epsilon greater than 0 is required when checker_type is FLOAT_EPSILON.",
+            details={"field": "float_epsilon"},
+        )
+
+
 def validate_problem_config_update(
     current: ProblemConfigDTO,
     update: UpdateProblemConfigDTO,
@@ -95,38 +164,32 @@ def validate_problem_config_update(
     if is_set(update.slug) and not update.slug.strip():
         raise InvalidPayloadError("slug must not be empty.", details={"field": "slug"})
 
-    for field_name, allowed_values in _ENUM_FIELDS.items():
+    for field_name in ("mode", "grading_policy", "show_correctness", "statement_format"):
         val = getattr(update, field_name)
-        if is_set(val) and val not in allowed_values:
+        if is_set(val) and val not in _ENUM_FIELDS[field_name]:
             raise InvalidPayloadError(
                 f"Invalid value for {field_name}.",
-                details={"field": field_name, "allowed": sorted(allowed_values)},
+                details={"field": field_name, "allowed": sorted(_ENUM_FIELDS[field_name])},
             )
 
-    if is_set(update.time_limit_ms) and not (
-        MIN_TIME_LIMIT_MS <= update.time_limit_ms <= MAX_TIME_LIMIT_MS
-    ):
-        raise InvalidPayloadError(
-            f"time_limit_ms must be between {MIN_TIME_LIMIT_MS} and {MAX_TIME_LIMIT_MS}.",
-            details={"field": "time_limit_ms"},
-        )
-
-    if is_set(update.memory_limit_kb) and not (
-        MIN_MEMORY_LIMIT_KB <= update.memory_limit_kb <= MAX_MEMORY_LIMIT_KB
-    ):
-        raise InvalidPayloadError(
-            f"memory_limit_kb must be between {MIN_MEMORY_LIMIT_KB} and {MAX_MEMORY_LIMIT_KB}.",
-            details={"field": "memory_limit_kb"},
-        )
-
-    if is_set(update.allowed_languages):
-        _validate_languages(update.allowed_languages)
-
-    if is_set(update.starter_code):
-        validate_and_normalize_starter_code(
-            update.starter_code,
-            max_source_bytes=max_source_bytes,
-        )
+    effective_checker = update.checker_type if is_set(update.checker_type) else current.checker_type
+    effective_epsilon = (
+        update.float_epsilon if is_set(update.float_epsilon) else current.float_epsilon
+    )
+    validate_grading_spec_values(
+        grading_type=update.grading_type if is_set(update.grading_type) else None,
+        scoring_style=update.scoring_style if is_set(update.scoring_style) else None,
+        checker_type=update.checker_type if is_set(update.checker_type) else None,
+        effective_checker_type=effective_checker,
+        float_epsilon=update.float_epsilon if is_set(update.float_epsilon) else None,
+        has_float_epsilon=is_set(update.float_epsilon),
+        effective_float_epsilon=effective_epsilon,
+        time_limit_ms=update.time_limit_ms if is_set(update.time_limit_ms) else None,
+        memory_limit_kb=update.memory_limit_kb if is_set(update.memory_limit_kb) else None,
+        allowed_languages=update.allowed_languages if is_set(update.allowed_languages) else None,
+        starter_code=update.starter_code if is_set(update.starter_code) else None,
+        max_source_bytes=max_source_bytes,
+    )
 
     if is_set(update.max_score) and not _is_positive_finite(update.max_score):
         raise InvalidPayloadError(
@@ -146,26 +209,4 @@ def validate_problem_config_update(
         raise InvalidPayloadError(
             "max_attempts must be at least 1 or null.",
             details={"field": "max_attempts"},
-        )
-
-    if (
-        is_set(update.float_epsilon)
-        and update.float_epsilon is not None
-        and not _is_positive_finite(update.float_epsilon)
-    ):
-        raise InvalidPayloadError(
-            "float_epsilon must be greater than 0.",
-            details={"field": "float_epsilon"},
-        )
-
-    effective_checker = update.checker_type if is_set(update.checker_type) else current.checker_type
-    effective_epsilon = (
-        update.float_epsilon if is_set(update.float_epsilon) else current.float_epsilon
-    )
-    if effective_checker == CheckerType.FLOAT_EPSILON.value and not _is_positive_finite(
-        effective_epsilon
-    ):
-        raise InvalidPayloadError(
-            "float_epsilon greater than 0 is required when checker_type is FLOAT_EPSILON.",
-            details={"field": "float_epsilon"},
         )
