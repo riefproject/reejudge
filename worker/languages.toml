@@ -70,9 +70,10 @@ compile_env = { GOCACHE = "/opt/reejudge/gocache", GOPATH = "/tmp/gopath", HOME 
 source_filename = "main.rs"
 executable_filename = "main"
 compiler = "/usr/bin/rustc"
-compile_args = ["-O", "-o", "{output}", "{source}"]
+compile_args = ["-O", "-C", "linker=/usr/bin/gcc", "-o", "{output}", "{source}"]
 pch_flags = []
 run_command = ["./{executable}"]
 max_processes = 1
 compile_processes = 32
 pch_enabled = false
+compile_env = { PATH = "/usr/bin:/bin" }

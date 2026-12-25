@@ -58,7 +58,10 @@ COPY --from=rust-builder /build/target/release/reejudge-worker /usr/local/bin/re
 WORKDIR /opt/reejudge
 COPY languages.toml /opt/reejudge/languages.toml
 COPY scripts/build-pch.sh /opt/reejudge/build-pch.sh
-RUN chmod +x /opt/reejudge/build-pch.sh \
+RUN ln -sf "$(readlink -f /usr/bin/javac)" /usr/bin/javac \
+    && ln -sf "$(readlink -f /usr/bin/java)" /usr/bin/java \
+    && ln -sf "$(readlink -f /usr/bin/cc)" /usr/bin/cc \
+    && chmod +x /opt/reejudge/build-pch.sh \
     && /opt/reejudge/build-pch.sh /opt/reejudge/languages.toml /opt/reejudge/pch \
     && mkdir -p /opt/reejudge/include /var/cache/reejudge/bundles /var/local/lib/isolate \
     && curl -fsSL https://raw.githubusercontent.com/MikeMirzayanov/testlib/68f9f300b6abebec82d2a68d8ca04394f2664fb/testlib.h -o /opt/reejudge/include/testlib.h \
