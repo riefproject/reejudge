@@ -166,7 +166,10 @@ def test_xblock_author_view_studio_view_and_update_studio_fields() -> None:
         assert isinstance(author_frag, Fragment)
         assert 'data-view-mode="author"' in author_frag.body_html()
         assert 'data-lms-oj-base="https://oedx.aksavata.org/oj/"' in author_frag.body_html()
-        assert "/oj-assets/reejudge-studio.js" in author_frag.body_html()
+        assert '<script type="module"' not in author_frag.body_html()
+        assert "/oj-assets/reejudge-studio.js" in author_frag.foot_html()
+        assert "data-reejudge-studio-bundle" in author_frag.foot_html()
+        assert 'typeof global.ReejudgeStudioInit === "function"' in author_frag.foot_html()
         assert "/oj-assets/reejudge-studio.css" in author_frag.head_html()
         assert author_frag.js_init_fn == "ReejudgeStudioInit"
         assert author_frag.json_init_args["view_mode"] == "author"
@@ -176,6 +179,7 @@ def test_xblock_author_view_studio_view_and_update_studio_fields() -> None:
         studio_frag = block.studio_view()
         assert isinstance(studio_frag, Fragment)
         assert 'data-view-mode="studio"' in studio_frag.body_html()
+        assert '<script type="module"' not in studio_frag.body_html()
         assert studio_frag.js_init_fn == "ReejudgeStudioInit"
         assert studio_frag.json_init_args["view_mode"] == "studio"
 
