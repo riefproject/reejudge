@@ -58,9 +58,14 @@ COPY --from=rust-builder /build/target/release/reejudge-worker /usr/local/bin/re
 WORKDIR /opt/reejudge
 COPY languages.toml /opt/reejudge/languages.toml
 COPY scripts/build-pch.sh /opt/reejudge/build-pch.sh
-RUN ln -sf "$(readlink -f /usr/bin/javac)" /usr/bin/javac \
-    && ln -sf "$(readlink -f /usr/bin/java)" /usr/bin/java \
+RUN JAVA_HOME_DIR="$(dirname "$(dirname "$(readlink -f /usr/bin/javac)")")" \
+    && ln -sf "$JAVA_HOME_DIR/bin/javac" /usr/bin/javac \
+    && ln -sf "$JAVA_HOME_DIR/bin/java" /usr/bin/java \
     && ln -sf "$(readlink -f /usr/bin/cc)" /usr/bin/cc \
+    && find "$JAVA_HOME_DIR" -type l | while IFS= read -r link; do \
+        target="$(readlink -f "$link" || true)"; \
+        case "$target" in /etc/*) if [ -f "$target" ]; then rm -f "$link" && cp "$target" "$link"; fi ;; esac; \
+    done \
     && chmod +x /opt/reejudge/build-pch.sh \
     && /opt/reejudge/build-pch.sh /opt/reejudge/languages.toml /opt/reejudge/pch \
     && mkdir -p /opt/reejudge/include /var/cache/reejudge/bundles /var/local/lib/isolate \
