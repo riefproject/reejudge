@@ -223,13 +223,49 @@ class SubmissionQueryService:
                 "Problem configuration not found.",
                 details={"problem_id": record.problem_id},
             )
+        contest_end = (
+            self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
+            if self._contest_deadline_resolver is not None
+            else None
+        )
+        effective_deadline = resolve_effective_deadline(
+            contest_end_time=contest_end,
+            config_due_date=problem.due_date,
+        )
         mask = should_mask_correctness(
             show_correctness=problem.show_correctness,
-            due_date=problem.due_date,
+            due_date=effective_deadline,
             now=utc_now(),
             is_staff=is_staff,
         )
-        return _to_history_item(record, should_mask=mask)
+        dto = _to_history_item(record, should_mask=mask)
+        return SubmissionHistoryItemDTO(
+            submission_id=dto.submission_id,
+            problem_id=dto.problem_id,
+            course_id=dto.course_id,
+            user_id=dto.user_id,
+            language=dto.language,
+            status=dto.status,
+            verdict=dto.verdict,
+            raw_score=dto.raw_score,
+            max_time_ms=dto.max_time_ms,
+            max_memory_kb=dto.max_memory_kb,
+            is_late=dto.is_late,
+            is_staff_submission=dto.is_staff_submission,
+            is_masked=dto.is_masked,
+            submitted_at=dto.submitted_at,
+            graded_at=dto.graded_at,
+            source_code=dto.source_code,
+            details_json=dto.details_json,
+            problem_title=dto.problem_title or problem.title or problem.slug,
+            problem_slug=dto.problem_slug or problem.slug,
+            chapter=dto.chapter or problem.chapter,
+            username=dto.username,
+        )
+
+    def resolve_course_id_for_submission(self, submission_id: int) -> str:
+        record = self._submission_repo.get_submission_with_latest_run(submission_id)
+        return record.course_id if record is not None else ""
 
     def get_editor_state(self, problem_id: int, *, user_id: int) -> EditorStateDTO:
         problem = self._problem_repo.get_by_id(problem_id)

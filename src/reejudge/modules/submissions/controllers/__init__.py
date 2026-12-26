@@ -14,6 +14,7 @@ from reejudge.modules.submissions.controllers.submission_student_controller impo
     ProblemOutputOnlyInputsController,
     ProblemSamplesController,
     ProblemSubmissionsController,
+    SubmissionDetailController,
     SubmissionStatusController,
 )
 
@@ -29,5 +30,6 @@ __all__ = [
     "ProblemOutputOnlyInputsController",
     "ProblemSamplesController",
     "ProblemSubmissionsController",
+    "SubmissionDetailController",
     "SubmissionStatusController",
 ]

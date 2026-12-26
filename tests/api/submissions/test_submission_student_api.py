@@ -259,3 +259,33 @@ def test_student_submit_custom_run_polling_and_samples_api(
     assert own_delete.status_code == 204
     gone_status = client.get(f"/api/reejudge/v1/custom-runs/{crun_body['custom_run_id']}/status/")
     assert gone_status.status_code == 404
+
+    # Submission detail endpoint: owner sees own source_code (with verdict masked),
+    # other learner is denied, course staff & global staff see source_code + unmasked verdict.
+    own_detail = client.get(f"/api/reejudge/v1/submissions/{sub_body['submission_id']}/")
+    assert own_detail.status_code == 200
+    own_detail_body = own_detail.json()
+    assert own_detail_body["submission_id"] == sub_body["submission_id"]
+    assert own_detail_body["source_code"] == "int main(){return 0;}"
+    assert own_detail_body["is_masked"] is True
+    assert own_detail_body["verdict"] == "HIDDEN"
+    assert own_detail_body["raw_score"] is None
+    assert own_detail_body["details_json"] is None
+    assert own_detail_body["problem_slug"] == problem.slug
+
+    client.force_authenticate(user=learner_b)
+    other_detail = client.get(f"/api/reejudge/v1/submissions/{sub_body['submission_id']}/")
+    assert other_detail.status_code == 403
+    assert other_detail.json()["error"]["code"] == "PERMISSION_DENIED"
+
+    client.force_authenticate(user=course_staff)
+    staff_detail = client.get(f"/api/reejudge/v1/submissions/{sub_body['submission_id']}/")
+    assert staff_detail.status_code == 200
+    staff_detail_body = staff_detail.json()
+    assert staff_detail_body["source_code"] == "int main(){return 0;}"
+    assert staff_detail_body["is_masked"] is False
+    assert staff_detail_body["verdict"] == Verdict.AC.value
+
+    missing_detail = client.get("/api/reejudge/v1/submissions/999999/")
+    assert missing_detail.status_code == 404
+    assert missing_detail.json()["error"]["code"] == "RESOURCE_NOT_FOUND"

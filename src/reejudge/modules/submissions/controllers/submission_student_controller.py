@@ -34,6 +34,7 @@ from reejudge.modules.submissions.controllers.responses import (
     CustomRunStatusResponseSerializer,
     EditorStateResponseSerializer,
     SampleTestcaseListResponseSerializer,
+    SubmissionHistoryItemResponseSerializer,
     SubmissionHistoryListResponseSerializer,
     SubmissionStatusResponseSerializer,
     SubmitCodeResponseSerializer,
@@ -296,6 +297,49 @@ class ProblemSamplesController(ReejudgeAPIView):
         samples = self._service.get_sample_testcases(problem_id)
         return Response(
             SampleTestcaseListResponseSerializer({"results": samples}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class SubmissionDetailController(ReejudgeAPIView):
+    permission_classes = [IsSubmissionOwnerOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    def __init__(self, service: SubmissionQueryService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else SubmissionQueryService()
+
+    def get_course_id(self, request: Request) -> str:
+        del request
+        submission_id = self.kwargs.get("submission_id")
+        if isinstance(submission_id, int):
+            return self._service.resolve_course_id_for_submission(submission_id)
+        return ""
+
+    @extend_schema(
+        tags=["Submissions"],
+        summary="Get full submission detail including submitted source code",
+        description=(
+            "Returns a single official submission with verdict details and submitted source code "
+            "for the submission owner or course staff."
+        ),
+        responses={
+            200: SubmissionHistoryItemResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, submission_id: int) -> Response:
+        course_id = self.get_course_id(request)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        dto = self._service.get_submission_detail(
+            submission_id,
+            actor_user_id=int(request.user.id or 0),
+            is_staff=is_staff,
+        )
+        return Response(
+            SubmissionHistoryItemResponseSerializer(dto).data,
             status=status.HTTP_200_OK,
         )
 
