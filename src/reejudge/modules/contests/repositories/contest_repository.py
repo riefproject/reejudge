@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from reejudge.core.types import is_set
@@ -157,6 +158,39 @@ class ContestRepository:
             .order_by("submitted_at", "id")
         )
         return _to_submission_rows(qs)
+
+    def resolve_participant_identities(
+        self,
+        user_ids: set[int],
+    ) -> dict[int, tuple[str, str]]:
+        if not user_ids:
+            return {}
+        user_model = get_user_model()
+        profile_names: dict[int, str] = {}
+        try:
+            from common.djangoapps.student.models import (  # type: ignore[import-not-found]
+                UserProfile,
+            )
+
+            profile_names = {
+                int(uid): str(name or "").strip()
+                for uid, name in UserProfile.objects.filter(user_id__in=user_ids).values_list(
+                    "user_id", "name"
+                )
+            }
+        except Exception:
+            profile_names = {}
+
+        identities: dict[int, tuple[str, str]] = {}
+        for uid, username, first_name, last_name in user_model.objects.filter(
+            id__in=user_ids
+        ).values_list("id", "username", "first_name", "last_name"):
+            int_uid = int(uid)
+            clean_username = str(username or "").strip()
+            full_name = f"{str(first_name or '').strip()} {str(last_name or '').strip()}".strip()
+            display_name = profile_names.get(int_uid) or full_name or clean_username
+            identities[int_uid] = (clean_username, display_name)
+        return identities
 
 
 class ContestDeadlineResolver:

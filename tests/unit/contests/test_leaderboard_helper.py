@@ -171,3 +171,37 @@ def test_freeze_time_hides_post_freeze_while_reflecting_rejudge_on_pre_freeze() 
     assert frozen.rows[0].total_score == 60.0
     assert official.is_frozen is False
     assert official.rows[0].total_score == 100.0
+
+
+def test_ce_and_se_are_excluded_from_icpc_and_ioi_scoreboards() -> None:
+    subs = [
+        # User 1 submits only CE and SE -> must not appear on scoreboard at all.
+        ContestSubmissionRowDTO(
+            1, 101, 1, _t(5), GradingStatus.GRADED.value, Verdict.CE.value, 0.0
+        ),
+        ContestSubmissionRowDTO(
+            2, 102, 1, _t(8), GradingStatus.GRADED.value, Verdict.SE.value, 0.0
+        ),
+        # User 2 gets AC on A and CE on B -> appears with B completely untouched (verdict=None).
+        ContestSubmissionRowDTO(
+            3, 101, 2, _t(10), GradingStatus.GRADED.value, Verdict.AC.value, 100.0
+        ),
+        ContestSubmissionRowDTO(
+            4, 102, 2, _t(12), GradingStatus.GRADED.value, Verdict.CE.value, 0.0
+        ),
+    ]
+
+    for style in (ScoringStyle.ICPC.value, ScoringStyle.IOI.value):
+        contest = _make_contest(style=style, penalty=20, freeze_min=None)
+        board = compute_leaderboard(
+            contest=contest,
+            submissions=subs,
+            view=ScoreboardView.OFFICIAL,
+            now=_t(60),
+        )
+        assert [row.user_id for row in board.rows] == [2]
+        cell_b = board.rows[0].problem_cells[1]
+        assert cell_b.alias == "B"
+        assert cell_b.verdict is None
+        assert cell_b.wrong_attempts_before_ac == 0
+        assert cell_b.score == 0.0

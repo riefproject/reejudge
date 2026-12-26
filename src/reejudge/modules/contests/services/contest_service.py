@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
@@ -188,13 +189,14 @@ class ContestService:
                 start_at=session.started_at,
                 end_at=session.ends_at,
             )
-            return build_virtual_ghost_leaderboard(
+            board = build_virtual_ghost_leaderboard(
                 contest=contest,
                 official_submissions=official,
                 virtual_session=session,
                 virtual_submissions=virtual_subs,
                 now=current_time,
             )
+            return self._enrich_participant_identities(board)
         view = resolve_scoreboard_view(
             freeze_time=contest.freeze_time,
             now=current_time,
@@ -205,7 +207,10 @@ class ContestService:
         cache = self._resolve_cache()
         cached_raw = cache.get_scoreboard(contest.id, view)
         if cached_raw is not None:
-            return leaderboard_from_cache_dict(cached_raw)
+            cached_board = leaderboard_from_cache_dict(cached_raw)
+            if any(not row.username for row in cached_board.rows):
+                return self._enrich_participant_identities(cached_board)
+            return cached_board
 
         submissions = self._contest_repo.list_contest_submissions_for_leaderboard(contest)
         leaderboard = compute_leaderboard(
@@ -214,6 +219,7 @@ class ContestService:
             view=view,
             now=current_time,
         )
+        leaderboard = self._enrich_participant_identities(leaderboard)
         cache.set_scoreboard(
             contest.id,
             view,
@@ -221,6 +227,27 @@ class ContestService:
             ttl_sec=DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS,
         )
         return leaderboard
+
+    def _enrich_participant_identities(self, board: LeaderboardDTO) -> LeaderboardDTO:
+        if not board.rows:
+            return board
+        resolver = getattr(self._contest_repo, "resolve_participant_identities", None)
+        if not callable(resolver):
+            return board
+        identities = resolver({row.user_id for row in board.rows})
+        if not identities:
+            return board
+        enriched_rows = tuple(
+            replace(
+                row,
+                username=identities[row.user_id][0],
+                participant_name=identities[row.user_id][1],
+            )
+            if row.user_id in identities
+            else row
+            for row in board.rows
+        )
+        return replace(board, rows=enriched_rows)
 
     def unfreeze_contest(
         self,

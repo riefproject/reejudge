@@ -20,7 +20,13 @@ from reejudge.modules.submissions.models.submission_model import Submission
 def test_unfreeze_endpoint_and_csv_json_export() -> None:
     user_model = get_user_model()
     staff = user_model.objects.create_user(username="staff_uf", password="pw", is_staff=True)
-    learner = user_model.objects.create_user(username="lrn_uf", password="pw")
+    learner = user_model.objects.create_user(
+        username="lrn_uf",
+        password="pw",
+        first_name="Budi",
+        last_name="Santoso",
+    )
+    ce_learner = user_model.objects.create_user(username="lrn_ce", password="pw")
     course_id = "course-v1:Polban+CS101+2026"
 
     problem = ProblemConfig.objects.create(
@@ -67,6 +73,25 @@ def test_unfreeze_endpoint_and_csv_json_export() -> None:
     sub.latest_grading_run = run
     sub.save(update_fields=["latest_grading_run"])
 
+    ce_sub = Submission.objects.create(
+        problem=problem,
+        course_id=course_id,
+        user_id=ce_learner.id,
+        language="CPP20",
+        is_late=False,
+        submitted_at=now - timedelta(minutes=40),
+    )
+    ce_run = GradingRun.objects.create(
+        job_id="job-uf-ce",
+        submission=ce_sub,
+        bundle=bundle,
+        status=GradingStatus.GRADED.value,
+        verdict=Verdict.CE.value,
+        raw_score=0.0,
+    )
+    ce_sub.latest_grading_run = ce_run
+    ce_sub.save(update_fields=["latest_grading_run"])
+
     learner_client = APIClient()
     learner_client.force_authenticate(user=learner)
     frozen_res = learner_client.get(
@@ -88,6 +113,9 @@ def test_unfreeze_endpoint_and_csv_json_export() -> None:
     )
     assert after_res.status_code == 200
     assert after_res.data["is_frozen"] is False
+    assert len(after_res.data["rows"]) == 1
+    assert after_res.data["rows"][0]["username"] == "lrn_uf"
+    assert after_res.data["rows"][0]["participant_name"] == "Budi Santoso"
     assert after_res.data["rows"][0]["problem_cells"][0]["is_accepted"] is True
     assert after_res.data["rows"][0]["problem_cells"][0]["is_first_to_solve"] is True
 
@@ -96,7 +124,11 @@ def test_unfreeze_endpoint_and_csv_json_export() -> None:
     )
     assert csv_res.status_code == 200
     assert "text/csv" in csv_res["Content-Type"]
-    assert "AC*" in csv_res.content.decode("utf-8")
+    csv_text = csv_res.content.decode("utf-8")
+    assert "AC*" in csv_text
+    assert "lrn_uf" in csv_text
+    assert "Budi Santoso" in csv_text
+    assert "lrn_ce" not in csv_text
 
     json_res = staff_client.get(
         f"/api/reejudge/v1/admin/contests/{contest.id}/leaderboard/export/?format=json"

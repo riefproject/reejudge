@@ -38,6 +38,8 @@ def export_leaderboard_csv(board: LeaderboardDTO) -> str:
     header = [
         "rank",
         "user_id",
+        "username",
+        "participant_name",
         "total_accepted",
         "total_penalty",
         "total_score",
@@ -49,6 +51,8 @@ def export_leaderboard_csv(board: LeaderboardDTO) -> str:
             [
                 row.rank,
                 row.user_id,
+                sanitize_csv_cell(row.username),
+                sanitize_csv_cell(row.participant_name),
                 row.total_accepted,
                 row.total_penalty,
                 f"{row.total_score:.2f}",

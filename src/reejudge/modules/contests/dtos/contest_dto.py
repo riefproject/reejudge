@@ -117,11 +117,15 @@ class LeaderboardRowDTO:
     last_affecting_at: datetime | None
     problem_cells: tuple[LeaderboardProblemCellDTO, ...]
     is_virtual: bool = False
+    username: str = ""
+    participant_name: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "rank": self.rank,
             "user_id": self.user_id,
+            "username": self.username,
+            "participant_name": self.participant_name,
             "total_accepted": self.total_accepted,
             "total_penalty": self.total_penalty,
             "total_score": self.total_score,

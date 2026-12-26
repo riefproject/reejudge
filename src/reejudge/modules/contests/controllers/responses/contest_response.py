@@ -48,6 +48,8 @@ class LeaderboardProblemCellResponseSerializer(serializers.Serializer):
 class LeaderboardRowResponseSerializer(serializers.Serializer):
     rank = serializers.IntegerField()
     user_id = serializers.IntegerField()
+    username = serializers.CharField(required=False, allow_blank=True, default="")
+    participant_name = serializers.CharField(required=False, allow_blank=True, default="")
     total_accepted = serializers.IntegerField()
     total_penalty = serializers.IntegerField()
     total_score = serializers.FloatField()

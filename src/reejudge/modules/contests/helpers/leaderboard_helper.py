@@ -19,6 +19,8 @@ from reejudge.modules.grading.helpers.score_aggregation_helper import (
     SCORE_EPSILON,
 )
 
+SCOREBOARD_EXCLUDED_VERDICTS = frozenset({Verdict.CE.value, Verdict.SE.value, "IE"})
+
 _MAX_DATETIME = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
 
 
@@ -97,6 +99,8 @@ def leaderboard_from_cache_dict(raw: dict[str, Any]) -> LeaderboardDTO:
         LeaderboardRowDTO(
             rank=int(r["rank"]),
             user_id=int(r["user_id"]),
+            username=str(r.get("username") or ""),
+            participant_name=str(r.get("participant_name") or ""),
             total_accepted=int(r["total_accepted"]),
             total_penalty=int(r["total_penalty"]),
             total_score=float(r["total_score"]),
@@ -161,7 +165,7 @@ def _partition_submissions(
             continue
         if sub.status != GradingStatus.GRADED.value or sub.verdict is None:
             continue
-        if sub.verdict in EXCLUDED_ATTEMPT_VERDICTS:
+        if sub.verdict in SCOREBOARD_EXCLUDED_VERDICTS:
             continue
         filtered.append(sub)
         user_ids.add(sub.user_id)
