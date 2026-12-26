@@ -33,6 +33,7 @@ def test_submission_read_model_lifecycle_filters_and_metadata_sync() -> None:
         slug="durasi-video",
         title="Lab 1 - Durasi Video",
         chapter="Modul 1: Pengenalan",
+        subchapter="Praktikum 1: IO Dasar",
     )
     bundle = TestcaseBundle.objects.create(
         problem=p1,
@@ -85,6 +86,7 @@ def test_submission_read_model_lifecycle_filters_and_metadata_sync() -> None:
     assert rm1.problem_title == "Lab 1 - Durasi Video"
     assert rm1.problem_slug == "durasi-video"
     assert rm1.chapter == "Modul 1: Pengenalan"
+    assert rm1.subchapter == "Praktikum 1: IO Dasar"
     assert rm1.status == GradingStatus.PENDING_ENQUEUE.value
 
     # Queueing updates read model status
@@ -181,16 +183,55 @@ def test_submission_read_model_lifecycle_filters_and_metadata_sync() -> None:
     assert search_sub_id.status_code == 200
     assert s1.submission_id in [r["submission_id"] for r in search_sub_id.data["results"]]
 
-    # Updating problem title/chapter propagates to oj_submission_read_model
+    # Learner My Submissions, per-problem submissions, and detail all return full problem metadata
+    learner_client = APIClient()
+    learner_client.force_authenticate(user=alice)
+    my_subs = learner_client.get(f"/api/reejudge/v1/courses/{COURSE_ID}/my-submissions/")
+    assert my_subs.status_code == 200
+    assert len(my_subs.data["results"]) == 1
+    row = my_subs.data["results"][0]
+    assert row["problem_title"] == "Lab 1 - Durasi Video"
+    assert row["problem_slug"] == "durasi-video"
+    assert row["chapter"] == "Modul 1: Pengenalan"
+    assert row["subchapter"] == "Praktikum 1: IO Dasar"
+
+    prob_subs = learner_client.get(f"/api/reejudge/v1/problems/{p1.id}/submissions/")
+    assert prob_subs.status_code == 200
+    assert prob_subs.data["results"][0]["problem_title"] == "Lab 1 - Durasi Video"
+    assert prob_subs.data["results"][0]["subchapter"] == "Praktikum 1: IO Dasar"
+
+    detail_resp = learner_client.get(f"/api/reejudge/v1/submissions/{s1.submission_id}/")
+    assert detail_resp.status_code == 200
+    assert detail_resp.data["problem_title"] == "Lab 1 - Durasi Video"
+    assert detail_resp.data["chapter"] == "Modul 1: Pengenalan"
+    assert detail_resp.data["subchapter"] == "Praktikum 1: IO Dasar"
+    assert detail_resp.data["source_code"] == "int main(){return 0;}"
+
+    # Admin search & filter by subchapter
+    search_subch = staff_client.get(
+        f"/api/reejudge/v1/admin/courses/{COURSE_ID}/submissions/",
+        {"subchapter": "IO Dasar"},
+    )
+    assert search_subch.status_code == 200
+    assert len(search_subch.data["results"]) == 2
+    assert search_subch.data["results"][0]["subchapter"] == "Praktikum 1: IO Dasar"
+
+    # Updating problem title/chapter/subchapter propagates to oj_submission_read_model
     patch_resp = staff_client.patch(
         f"/api/reejudge/v1/admin/problems/{p1.id}/config/",
-        data={"title": "Lab 1 - Durasi Video v2", "chapter": "Modul 1: Revisi"},
+        data={
+            "title": "Lab 1 - Durasi Video v2",
+            "chapter": "Modul 1: Revisi",
+            "subchapter": "Praktikum 1: Revisi",
+        },
         format="json",
     )
     assert patch_resp.status_code == 200
+    assert patch_resp.data["subchapter"] == "Praktikum 1: Revisi"
     rm1.refresh_from_db()
     assert rm1.problem_title == "Lab 1 - Durasi Video v2"
     assert rm1.chapter == "Modul 1: Revisi"
+    assert rm1.subchapter == "Praktikum 1: Revisi"
 
     # Rejudge resets read model status & clears stale verdict
     repo.create_rejudge_run(submission_id=s1.submission_id, bundle_id=bundle.id, job_id="job-rj-1")

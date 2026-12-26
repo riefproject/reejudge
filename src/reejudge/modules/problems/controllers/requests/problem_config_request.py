@@ -64,13 +64,14 @@ class AdminCourseProblemsQuerySerializer(serializers.Serializer):
     title = serializers.CharField(required=False, allow_blank=True)
     course = serializers.CharField(required=False, allow_blank=True)
     chapter = serializers.CharField(required=False, allow_blank=True)
+    subchapter = serializers.CharField(required=False, allow_blank=True)
     slug = serializers.CharField(required=False, allow_blank=True)
     search = serializers.CharField(
         required=False,
         allow_blank=True,
         help_text=(
-            "Case-insensitive search across title, chapter, slug, course_id, usage_key, "
-            "or numeric problem_id / bank_problem_id."
+            "Case-insensitive search across title, chapter, subchapter, slug, course_id, "
+            "usage_key, or numeric problem_id / bank_problem_id."
         ),
     )
 
@@ -79,6 +80,7 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
     slug = serializers.CharField(max_length=128, required=False, allow_blank=True)
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
     chapter = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    subchapter = serializers.CharField(max_length=255, required=False, allow_blank=True)
     statement_format = serializers.ChoiceField(
         choices=[item.value for item in StatementFormat],
         required=False,
@@ -161,7 +163,7 @@ class UpdateProblemConfigRequestSerializer(serializers.Serializer):
                 kwargs[key] = dict(value)
             elif key == "due_date":
                 kwargs[key] = to_utc(value) if value is not None else None
-            elif key in ("slug", "title", "chapter"):
+            elif key in ("slug", "title", "chapter", "subchapter"):
                 kwargs[key] = value.strip()
             elif key == "test_data":
                 plan_kwargs["test_data"] = tuple(

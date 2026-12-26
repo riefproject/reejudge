@@ -139,22 +139,27 @@ class OpenEdxProblemDirectoryStore:
         course_id = str(course_key) if course_key is not None else fallback_course_id
         slug = str(getattr(item, "problem_slug", "") or "").strip() or "problem"
         title = str(getattr(item, "display_name", "") or "").strip() or slug
-        chapter = self._resolve_chapter_display_name(store, location)
+        chapter, subchapter = self._resolve_hierarchy_display_names(store, location)
         return CourseProblemBlockDTO(
             usage_key=str(location),
             course_id=course_id,
             slug=slug,
             title=title,
             chapter=chapter,
+            subchapter=subchapter,
         )
 
     @staticmethod
-    def _resolve_chapter_display_name(store: _ModulestoreLike, location: object) -> str:
+    def _resolve_hierarchy_display_names(
+        store: _ModulestoreLike,
+        location: object,
+    ) -> tuple[str, str]:
         get_parent = getattr(store, "get_parent_location", None)
         if not callable(get_parent):
-            return ""
+            return "", ""
         current = location
         fallback_name = ""
+        subchapter_name = ""
         for _ in range(5):
             try:
                 parent_loc = get_parent(current)
@@ -165,6 +170,7 @@ class OpenEdxProblemDirectoryStore:
             block_type = str(
                 getattr(parent_loc, "block_type", "") or getattr(parent_loc, "category", "")
             )
+            loc_str = str(parent_loc)
             try:
                 parent_item = store.get_item(parent_loc)
                 parent_name = str(getattr(parent_item, "display_name", "") or "").strip()
@@ -172,7 +178,11 @@ class OpenEdxProblemDirectoryStore:
                 parent_name = ""
             if parent_name and not fallback_name:
                 fallback_name = parent_name
-            if block_type == "chapter" or "+type@chapter+" in str(parent_loc):
-                return parent_name or fallback_name
+            if (
+                block_type == "sequential" or "+type@sequential+" in loc_str
+            ) and not subchapter_name:
+                subchapter_name = parent_name
+            if block_type == "chapter" or "+type@chapter+" in loc_str:
+                return (parent_name or fallback_name), subchapter_name
             current = parent_loc
-        return fallback_name
+        return fallback_name, subchapter_name

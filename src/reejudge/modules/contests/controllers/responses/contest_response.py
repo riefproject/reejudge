@@ -8,6 +8,9 @@ class ContestProblemItemResponseSerializer(serializers.Serializer):
     alias = serializers.CharField()
     sort_order = serializers.IntegerField()
     max_score = serializers.FloatField()
+    problem_title = serializers.CharField(required=False, allow_blank=True, default="")
+    chapter = serializers.CharField(required=False, allow_blank=True, default="")
+    subchapter = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class ContestResponseSerializer(serializers.Serializer):

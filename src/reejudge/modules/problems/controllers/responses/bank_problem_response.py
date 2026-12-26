@@ -12,6 +12,7 @@ class BankProblemPlacementSummaryResponseSerializer(serializers.Serializer):
     usage_key = serializers.CharField()
     course_id = serializers.CharField()
     chapter = serializers.CharField(allow_blank=True)
+    subchapter = serializers.CharField(allow_blank=True, required=False, default="")
     title = serializers.CharField(allow_blank=True)
 
 

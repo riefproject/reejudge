@@ -29,6 +29,9 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
             alias=entry.alias,
             sort_order=entry.sort_order,
             max_score=float(entry.problem.max_score),
+            problem_title=entry.problem.title or entry.problem.slug,
+            chapter=entry.problem.chapter,
+            subchapter=entry.problem.subchapter,
         )
         for entry in entries
     )

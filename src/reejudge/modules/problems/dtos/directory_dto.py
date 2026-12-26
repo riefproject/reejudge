@@ -13,6 +13,7 @@ class CourseProblemBlockDTO:
     slug: str
     title: str
     chapter: str
+    subchapter: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class ProblemDirectoryFilterDTO:
     title: str | None = None
     course: str | None = None
     chapter: str | None = None
+    subchapter: str | None = None
     slug: str | None = None
     search: str | None = None
     limit: int = 20
@@ -39,6 +41,7 @@ class ProblemDirectoryFilterDTO:
                 self.title,
                 self.course,
                 self.chapter,
+                self.subchapter,
                 self.slug,
                 self.search,
             )
@@ -59,6 +62,7 @@ class ProblemDirectoryItemDTO:
     grading_type: str
     scoring_style: str
     updated_at: datetime
+    subchapter: str = ""
     bank_problem_id: int = 0
     shared_placement_count: int = 1
     is_setup_completed: bool = False

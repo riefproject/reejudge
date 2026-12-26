@@ -32,6 +32,7 @@ class ProblemConfigRepositoryPort(Protocol):
         slug: str,
         title: str = "",
         chapter: str = "",
+        subchapter: str = "",
     ) -> tuple[ProblemConfigDTO, bool]: ...
 
     def list_by_course(self, course_id: str) -> list[ProblemConfigDTO]: ...

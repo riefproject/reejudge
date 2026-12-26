@@ -18,6 +18,7 @@ class ProblemConfig(models.Model):
     slug = models.CharField(max_length=128, db_index=True)
     title = models.CharField(max_length=255, default="", blank=True, db_index=True)
     chapter = models.CharField(max_length=255, default="", blank=True, db_index=True)
+    subchapter = models.CharField(max_length=255, default="", blank=True, db_index=True)
     bank_problem = models.ForeignKey(
         "reejudge.BankProblem",
         on_delete=models.PROTECT,

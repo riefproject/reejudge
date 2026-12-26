@@ -87,6 +87,9 @@ def leaderboard_from_cache_dict(raw: dict[str, Any]) -> LeaderboardDTO:
             alias=str(p["alias"]),
             sort_order=int(p["sort_order"]),
             max_score=float(p["max_score"]),
+            problem_title=str(p.get("problem_title") or ""),
+            chapter=str(p.get("chapter") or ""),
+            subchapter=str(p.get("subchapter") or ""),
         )
         for p in raw["problems"]
     )

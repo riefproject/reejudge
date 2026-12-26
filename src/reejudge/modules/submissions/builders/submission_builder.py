@@ -28,7 +28,7 @@ class SubmissionQuerySet(models.QuerySet):
         return self.filter(is_late=False, is_staff_submission=False)
 
     def with_latest_run(self) -> Self:
-        return self.select_related("latest_grading_run")
+        return self.select_related("latest_grading_run", "problem", "problem__bank_problem")
 
     def with_source(self) -> Self:
         return self.select_related("source")

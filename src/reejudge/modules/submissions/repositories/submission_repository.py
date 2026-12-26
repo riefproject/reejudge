@@ -35,6 +35,19 @@ def _to_record_dto(sub: Submission, *, include_source: bool = False) -> Submissi
         source_obj = getattr(sub, "source", None)
         if source_obj is not None:
             source_code = source_obj.source_code
+    problem = getattr(sub, "problem", None)
+    bank = getattr(problem, "bank_problem", None) if problem is not None else None
+    problem_slug = ""
+    problem_title = ""
+    chapter = ""
+    subchapter = ""
+    if problem is not None:
+        bank_slug = getattr(bank, "slug", "") or ""
+        bank_title = getattr(bank, "title", "") or ""
+        problem_slug = bank_slug or problem.slug or ""
+        problem_title = problem.title or bank_title or problem_slug
+        chapter = problem.chapter or ""
+        subchapter = problem.subchapter or ""
     return SubmissionRecordDTO(
         submission_id=sub.id,
         problem_id=sub.problem_id,
@@ -56,6 +69,10 @@ def _to_record_dto(sub: Submission, *, include_source: bool = False) -> Submissi
         details_json=dict(run.details_json) if run is not None and run.details_json else None,
         graded_at=run.graded_at if run is not None else None,
         source_code=source_code,
+        problem_title=problem_title,
+        problem_slug=problem_slug,
+        chapter=chapter,
+        subchapter=subchapter,
     )
 
 
@@ -253,6 +270,7 @@ class SubmissionRepository:
         title: str | None = None,
         course: str | None = None,
         chapter: str | None = None,
+        subchapter: str | None = None,
         slug: str | None = None,
         username: str | None = None,
         include_source: bool = False,
@@ -269,6 +287,7 @@ class SubmissionRepository:
                 title=title,
                 course=course,
                 chapter=chapter,
+                subchapter=subchapter,
                 slug=slug,
                 username=username,
                 include_source=include_source,

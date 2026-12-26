@@ -103,6 +103,7 @@ class ProblemDirectoryService:
                     problem_title=dto.title or dto.slug,
                     problem_slug=dto.slug,
                     chapter=dto.chapter,
+                    subchapter=dto.subchapter,
                 )
         total_problems = self._repository.count_by_course(normalized)
         return ProblemDirectorySyncResultDTO(

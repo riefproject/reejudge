@@ -61,6 +61,7 @@ def _to_record_dto(
         problem_title=row.problem_title,
         problem_slug=row.problem_slug,
         chapter=row.chapter,
+        subchapter=row.subchapter,
         username=row.username,
     )
 
@@ -87,11 +88,17 @@ class SubmissionReadModelRepository:
         problem_title: str | None = None,
         problem_slug: str | None = None,
         chapter: str | None = None,
+        subchapter: str | None = None,
     ) -> None:
-        if problem_title is None or problem_slug is None or chapter is None:
+        if (
+            problem_title is None
+            or problem_slug is None
+            or chapter is None
+            or subchapter is None
+        ):
             prob = (
                 ProblemConfig.objects.filter(id=problem_id)
-                .values("title", "slug", "chapter")
+                .values("title", "slug", "chapter", "subchapter")
                 .first()
             )
             if prob is not None:
@@ -101,6 +108,7 @@ class SubmissionReadModelRepository:
                     str(prob["title"] or slug_val) if problem_title is None else problem_title
                 )
                 chapter = str(prob["chapter"] or "") if chapter is None else chapter
+                subchapter = str(prob["subchapter"] or "") if subchapter is None else subchapter
         resolved_username = _resolve_username(user_id) if username is None else username
 
         SubmissionReadModel.objects.update_or_create(
@@ -113,6 +121,7 @@ class SubmissionReadModelRepository:
                 "problem_title": problem_title or "",
                 "problem_slug": problem_slug or "",
                 "chapter": chapter or "",
+                "subchapter": subchapter or "",
                 "language": language,
                 "status": status,
                 "verdict": verdict,
@@ -166,6 +175,7 @@ class SubmissionReadModelRepository:
         problem_title: str,
         problem_slug: str,
         chapter: str,
+        subchapter: str = "",
     ) -> int:
         return int(
             SubmissionReadModel.objects.filter(problem_id=problem_id).update(
@@ -173,6 +183,7 @@ class SubmissionReadModelRepository:
                 problem_title=problem_title,
                 problem_slug=problem_slug,
                 chapter=chapter,
+                subchapter=subchapter,
             )
         )
 
@@ -195,6 +206,7 @@ class SubmissionReadModelRepository:
             title=filters.title,
             course=filters.course,
             chapter=filters.chapter,
+            subchapter=filters.subchapter,
             slug=filters.slug,
             username=filters.username,
             search=filters.search,
@@ -259,6 +271,7 @@ class SubmissionReadModelRepository:
                 problem_title=problem.title or problem.slug,
                 problem_slug=problem.slug,
                 chapter=problem.chapter,
+                subchapter=problem.subchapter,
                 language=sub.language,
                 status=run.status if run is not None else GradingStatus.PENDING_ENQUEUE.value,
                 verdict=run.verdict if run is not None else None,

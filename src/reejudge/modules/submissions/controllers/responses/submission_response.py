@@ -86,6 +86,7 @@ class SubmissionHistoryItemResponseSerializer(serializers.Serializer):
     problem_title = serializers.CharField(required=False, allow_blank=True, default="")
     problem_slug = serializers.CharField(required=False, allow_blank=True, default="")
     chapter = serializers.CharField(required=False, allow_blank=True, default="")
+    subchapter = serializers.CharField(required=False, allow_blank=True, default="")
     username = serializers.CharField(required=False, allow_blank=True, default="")
 
 

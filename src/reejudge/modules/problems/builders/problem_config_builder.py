@@ -92,6 +92,7 @@ class ProblemConfigQuerySet(models.QuerySet):
         title: str | None = None,
         course: str | None = None,
         chapter: str | None = None,
+        subchapter: str | None = None,
         slug: str | None = None,
         search: str | None = None,
     ) -> Self:
@@ -108,6 +109,8 @@ class ProblemConfigQuerySet(models.QuerySet):
             qs = qs.filter(course_id__icontains=course)
         if chapter:
             qs = qs.filter(chapter__icontains=chapter)
+        if subchapter:
+            qs = qs.filter(subchapter__icontains=subchapter)
         if slug:
             qs = qs.filter(Q(slug__icontains=slug) | Q(bank_problem__slug__icontains=slug))
         if search:
@@ -115,6 +118,7 @@ class ProblemConfigQuerySet(models.QuerySet):
                 Q(title__icontains=search)
                 | Q(bank_problem__title__icontains=search)
                 | Q(chapter__icontains=search)
+                | Q(subchapter__icontains=search)
                 | Q(slug__icontains=search)
                 | Q(bank_problem__slug__icontains=search)
                 | Q(course_id__icontains=search)

@@ -65,6 +65,7 @@ def to_problem_summary(config: ProblemConfigDTO) -> ProblemSummaryDTO:
         ),
         title=config.title or config.slug,
         chapter=config.chapter,
+        subchapter=config.subchapter,
         bank_problem_id=config.bank_problem_id,
         time_limit_ms=config.time_limit_ms,
         memory_limit_kb=config.memory_limit_kb,

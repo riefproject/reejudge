@@ -22,6 +22,7 @@ class SubmissionReadModelMetadataSyncAdapter:
         problem_title: str,
         problem_slug: str,
         chapter: str,
+        subchapter: str = "",
     ) -> int:
         return self._read_model_repo.sync_problem_metadata(
             problem_id,
@@ -29,4 +30,5 @@ class SubmissionReadModelMetadataSyncAdapter:
             problem_title=problem_title,
             problem_slug=problem_slug,
             chapter=chapter,
+            subchapter=subchapter,
         )

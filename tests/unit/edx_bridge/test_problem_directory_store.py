@@ -85,8 +85,10 @@ def test_problem_directory_store_discovers_title_slug_and_chapter() -> None:
     assert blocks[0].title == "Lab 1 - A + B"
     assert blocks[0].slug == "a-plus-b"
     assert blocks[0].chapter == "Modul 1: Pengantar"
+    assert blocks[0].subchapter == "Praktikum 1"
 
     single = store.get_problem_block_metadata(fake.oj_block.location)
     assert single is not None
     assert single.title == "Lab 1 - A + B"
     assert single.chapter == "Modul 1: Pengantar"
+    assert single.subchapter == "Praktikum 1"

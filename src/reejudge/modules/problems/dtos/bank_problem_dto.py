@@ -26,6 +26,7 @@ class BankProblemPlacementSummaryDTO:
     course_id: str
     chapter: str
     title: str
+    subchapter: str = ""
 
 
 @dataclass(frozen=True, slots=True)

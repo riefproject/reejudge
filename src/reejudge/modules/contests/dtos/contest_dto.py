@@ -20,6 +20,9 @@ class ContestProblemItemDTO:
     alias: str
     sort_order: int
     max_score: float
+    problem_title: str = ""
+    chapter: str = ""
+    subchapter: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +163,9 @@ class LeaderboardDTO:
                     "alias": p.alias,
                     "sort_order": p.sort_order,
                     "max_score": p.max_score,
+                    "problem_title": p.problem_title,
+                    "chapter": p.chapter,
+                    "subchapter": p.subchapter,
                 }
                 for p in self.problems
             ],

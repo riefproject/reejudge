@@ -26,6 +26,7 @@ _PLACEMENT_UPDATABLE_FIELDS = frozenset(
         "slug",
         "title",
         "chapter",
+        "subchapter",
         "mode",
         "grading_policy",
         "max_score",
@@ -67,6 +68,7 @@ def _to_dto(instance: ProblemConfig) -> ProblemConfigDTO:
         slug=bank.slug or instance.slug,
         title=instance.title or bank.title or bank.slug or instance.slug,
         chapter=instance.chapter,
+        subchapter=instance.subchapter,
         bank_problem_id=bank.id,
         shared_placement_count=int(shared_count),
         statement_format=bank.statement_format,
@@ -113,10 +115,12 @@ class ProblemConfigRepository:
         slug: str,
         title: str = "",
         chapter: str = "",
+        subchapter: str = "",
     ) -> tuple[ProblemConfigDTO, bool]:
         resolved_slug = slug.strip() or "problem"
         resolved_title = title.strip() or resolved_slug
         resolved_chapter = chapter.strip()
+        resolved_subchapter = subchapter.strip()
 
         existing = ProblemConfig.objects.with_resolved_relations().by_usage_key(usage_key).first()
         if existing is not None:
@@ -134,6 +138,9 @@ class ProblemConfigRepository:
             if resolved_chapter and not existing.chapter:
                 existing.chapter = resolved_chapter
                 update_fields.append("chapter")
+            if resolved_subchapter and not existing.subchapter:
+                existing.subchapter = resolved_subchapter
+                update_fields.append("subchapter")
             if update_fields:
                 update_fields.append("updated_at")
                 existing.save(update_fields=update_fields)
@@ -151,6 +158,7 @@ class ProblemConfigRepository:
                 slug=unique_slug,
                 title=resolved_title,
                 chapter=resolved_chapter,
+                subchapter=resolved_subchapter,
                 bank_problem=bank,
             )
         reloaded = ProblemConfig.objects.with_resolved_relations().get(id=created_instance.id)
@@ -193,6 +201,7 @@ class ProblemConfigRepository:
             title=filters.title,
             course=filters.course,
             chapter=filters.chapter,
+            subchapter=filters.subchapter,
             slug=filters.slug,
             search=filters.search,
         )
@@ -201,7 +210,7 @@ class ProblemConfigRepository:
         else:
             total_count = int(base_qs.count())
             rows = list(
-                base_qs.order_by("chapter", "title", "id")[
+                base_qs.order_by("chapter", "subchapter", "title", "id")[
                     filters.offset : filters.offset + filters.limit
                 ]
             )
@@ -211,6 +220,7 @@ class ProblemConfigRepository:
                 title=row.title or row.bank_problem.title or row.slug,
                 course_id=row.course_id,
                 chapter=row.chapter,
+                subchapter=row.subchapter,
                 slug=row.bank_problem.slug or row.slug,
                 usage_key=row.usage_key,
                 has_active_bundle=row.bank_problem.active_bundle_id is not None,
@@ -234,6 +244,7 @@ class ProblemConfigRepository:
         resolved_slug = block.slug.strip() or "problem"
         resolved_title = block.title.strip() or resolved_slug
         resolved_chapter = block.chapter.strip()
+        resolved_subchapter = block.subchapter.strip()
         existing = (
             ProblemConfig.objects.with_resolved_relations().by_usage_key(block.usage_key).first()
         )
@@ -244,6 +255,7 @@ class ProblemConfigRepository:
                 slug=resolved_slug,
                 title=resolved_title,
                 chapter=resolved_chapter,
+                subchapter=resolved_subchapter,
             )
             return dto, created, False
 
@@ -262,6 +274,9 @@ class ProblemConfigRepository:
         if resolved_chapter != existing.chapter:
             existing.chapter = resolved_chapter
             update_fields.append("chapter")
+        if resolved_subchapter != existing.subchapter:
+            existing.subchapter = resolved_subchapter
+            update_fields.append("subchapter")
         if update_fields:
             update_fields.append("updated_at")
             existing.save(update_fields=update_fields)

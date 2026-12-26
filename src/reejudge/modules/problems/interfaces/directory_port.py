@@ -24,4 +24,5 @@ class ProblemMetadataSyncPort(Protocol):
         problem_title: str,
         problem_slug: str,
         chapter: str,
+        subchapter: str = "",
     ) -> int: ...

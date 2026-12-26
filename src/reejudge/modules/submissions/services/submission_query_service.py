@@ -57,6 +57,7 @@ def _to_history_item(
         problem_title=record.problem_title,
         problem_slug=record.problem_slug,
         chapter=record.chapter,
+        subchapter=record.subchapter,
         username=record.username,
     )
 
@@ -260,6 +261,7 @@ class SubmissionQueryService:
             problem_title=dto.problem_title or problem.title or problem.slug,
             problem_slug=dto.problem_slug or problem.slug,
             chapter=dto.chapter or problem.chapter,
+            subchapter=dto.subchapter or problem.subchapter,
             username=dto.username,
         )
 

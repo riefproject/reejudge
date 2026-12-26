@@ -352,12 +352,14 @@ class ReejudgeXBlock(
             or str(self.problem_slug or "problem")
         )
         resolved_chapter = meta.chapter if meta is not None else ""
+        resolved_subchapter = meta.subchapter if meta is not None else ""
         dto = problem_service.ensure_problem_for_usage_key(
             usage_key=usage_key,
             course_id=resolved_course,
             slug=str(self.problem_slug or "problem"),
             title=resolved_title,
             chapter=resolved_chapter,
+            subchapter=resolved_subchapter,
         )
         return dto.id
 

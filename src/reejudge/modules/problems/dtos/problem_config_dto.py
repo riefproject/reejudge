@@ -74,6 +74,7 @@ class ProblemConfigDTO:
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
     chapter: str = ""
+    subchapter: str = ""
     bank_problem_id: int = 0
     shared_placement_count: int = 1
     statement_format: str = StatementFormat.MARKDOWN.value
@@ -103,6 +104,7 @@ class ProblemSummaryDTO:
     grading_type: str = ProblemGradingType.BATCH.value
     title: str = ""
     chapter: str = ""
+    subchapter: str = ""
     bank_problem_id: int = 0
     time_limit_ms: int = 2000
     memory_limit_kb: int = 262144
@@ -119,6 +121,7 @@ class UpdateProblemConfigDTO:
     slug: MaybeUnset[str] = UNSET
     title: MaybeUnset[str] = UNSET
     chapter: MaybeUnset[str] = UNSET
+    subchapter: MaybeUnset[str] = UNSET
     statement_format: MaybeUnset[str] = UNSET
     statement_source: MaybeUnset[str] = UNSET
     mode: MaybeUnset[str] = UNSET

@@ -20,6 +20,7 @@ class SubmissionReadModelQuerySet(models.QuerySet):
         title: str | None = None,
         course: str | None = None,
         chapter: str | None = None,
+        subchapter: str | None = None,
         slug: str | None = None,
         username: str | None = None,
         search: str | None = None,
@@ -39,6 +40,8 @@ class SubmissionReadModelQuerySet(models.QuerySet):
             qs = qs.filter(course_id__icontains=course)
         if chapter:
             qs = qs.filter(chapter__icontains=chapter)
+        if subchapter:
+            qs = qs.filter(subchapter__icontains=subchapter)
         if slug:
             qs = qs.filter(problem_slug__icontains=slug)
         if username:
@@ -49,6 +52,7 @@ class SubmissionReadModelQuerySet(models.QuerySet):
                 | Q(problem_title__icontains=search)
                 | Q(problem_slug__icontains=search)
                 | Q(chapter__icontains=search)
+                | Q(subchapter__icontains=search)
                 | Q(course_id__icontains=search)
                 | Q(language__icontains=search)
                 | Q(status__icontains=search)

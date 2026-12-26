@@ -245,6 +245,7 @@ class ProblemConfigService:
             updated.slug != current.slug
             or updated.title != current.title
             or updated.chapter != current.chapter
+            or updated.subchapter != current.subchapter
             or updated.course_id != current.course_id
         ):
             self._metadata_sync.sync_problem_metadata(
@@ -253,6 +254,7 @@ class ProblemConfigService:
                 problem_title=updated.title or updated.slug,
                 problem_slug=updated.slug,
                 chapter=updated.chapter,
+                subchapter=updated.subchapter,
             )
 
         if self._manifest_port is not None:
@@ -318,6 +320,7 @@ class ProblemConfigService:
         slug: str,
         title: str = "",
         chapter: str = "",
+        subchapter: str = "",
     ) -> ProblemConfigDTO:
         config, _ = self._repository.get_or_create_for_usage_key(
             usage_key=usage_key.strip(),
@@ -325,6 +328,7 @@ class ProblemConfigService:
             slug=slug.strip() or "problem",
             title=title.strip(),
             chapter=chapter.strip(),
+            subchapter=subchapter.strip(),
         )
         return config
 

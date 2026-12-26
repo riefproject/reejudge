@@ -70,6 +70,7 @@ class SubmissionRecordDTO:
     problem_title: str = ""
     problem_slug: str = ""
     chapter: str = ""
+    subchapter: str = ""
     username: str = ""
 
 
@@ -145,6 +146,7 @@ class SubmissionHistoryItemDTO:
     problem_title: str = ""
     problem_slug: str = ""
     chapter: str = ""
+    subchapter: str = ""
     username: str = ""
 
 
@@ -173,6 +175,7 @@ class AdminSubmissionFilterDTO:
     title: str | None = None
     course: str | None = None
     chapter: str | None = None
+    subchapter: str | None = None
     slug: str | None = None
     username: str | None = None
     search: str | None = None

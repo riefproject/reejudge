@@ -53,7 +53,7 @@ class BankProblemRepository:
         assets = ()
         if include_details:
             placement_rows = ProblemConfig.objects.filter(bank_problem_id=bank_problem_id).order_by(
-                "course_id", "chapter", "id"
+                "course_id", "chapter", "subchapter", "id"
             )
             placements = tuple(
                 BankProblemPlacementSummaryDTO(
@@ -61,6 +61,7 @@ class BankProblemRepository:
                     usage_key=row.usage_key,
                     course_id=row.course_id,
                     chapter=row.chapter,
+                    subchapter=row.subchapter,
                     title=row.title or row.slug,
                 )
                 for row in placement_rows

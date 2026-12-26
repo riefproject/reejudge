@@ -495,6 +495,10 @@ class CourseMySubmissionsController(ReejudgeAPIView):
         sort_fields={
             "submission_id": "id",
             "problem_id": "problem_id",
+            "problem_title": "problem__title",
+            "problem_slug": "problem__slug",
+            "chapter": "problem__chapter",
+            "subchapter": "problem__subchapter",
             "language": "language",
             "status": "latest_grading_run__status",
             "verdict": "latest_grading_run__verdict",

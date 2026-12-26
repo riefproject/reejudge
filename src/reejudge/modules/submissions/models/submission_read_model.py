@@ -23,6 +23,7 @@ class SubmissionReadModel(models.Model):
     problem_title = models.CharField(max_length=255, default="", blank=True, db_index=True)
     problem_slug = models.CharField(max_length=128, default="", blank=True, db_index=True)
     chapter = models.CharField(max_length=255, default="", blank=True, db_index=True)
+    subchapter = models.CharField(max_length=255, default="", blank=True, db_index=True)
     language = models.CharField(
         max_length=16,
         choices=[(lang.value, lang.value) for lang in LanguageCode],
