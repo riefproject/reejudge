@@ -16,6 +16,7 @@ class SubmitCodeInputDTO:
     source_code: str
     is_staff: bool = False
     xblock_due_date: datetime | None = None
+    contest_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,7 @@ class CustomRunInputDTO:
     language: str
     source_code: str
     custom_input: str = ""
+    contest_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

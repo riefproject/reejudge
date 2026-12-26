@@ -138,3 +138,6 @@ class EditorStateResponseSerializer(serializers.Serializer):
     memory_limit_kb = serializers.IntegerField()
     statement_format = serializers.CharField()
     statement_html = serializers.CharField(allow_blank=True)
+    grading_type = serializers.CharField()
+    has_active_bundle = serializers.BooleanField()
+    allow_custom_run = serializers.BooleanField()

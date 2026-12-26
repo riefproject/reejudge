@@ -18,6 +18,15 @@ from reejudge.modules.problems.dtos.problem_config_dto import (
 class ContestDeadlineResolverPort(Protocol):
     def get_active_contest_end_time(self, problem_id: int) -> datetime | None: ...
 
+    def get_effective_allowed_languages(
+        self,
+        problem_id: int,
+        *,
+        user_id: int | None = None,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> tuple[str, ...] | None: ...
+
 
 class ProblemConfigRepositoryPort(Protocol):
     def get_by_id(self, problem_id: int) -> ProblemConfigDTO | None: ...

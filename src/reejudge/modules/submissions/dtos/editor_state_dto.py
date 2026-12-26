@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from reejudge.core.enums import StatementFormat
+from reejudge.core.enums import ProblemGradingType, StatementFormat
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,3 +38,6 @@ class EditorStateDTO:
     memory_limit_kb: int = 262144
     statement_format: str = StatementFormat.MARKDOWN.value
     statement_html: str = ""
+    grading_type: str = ProblemGradingType.BATCH.value
+    has_active_bundle: bool = False
+    allow_custom_run: bool = True

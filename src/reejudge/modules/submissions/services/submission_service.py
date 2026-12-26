@@ -13,6 +13,7 @@ from reejudge.core.constants import (
     DEFAULT_MAX_SOURCE_BYTES,
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
 )
+from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.enums import GradingStatus, ProblemGradingType
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
@@ -68,7 +69,11 @@ class SubmissionService:
             submission_repo if submission_repo is not None else SubmissionRepository()
         )
         self._broker: JobBrokerPort = broker if broker is not None else RedisStreamsBrokerClient()
-        self._contest_deadline_resolver = contest_deadline_resolver
+        self._contest_deadline_resolver = (
+            contest_deadline_resolver
+            if contest_deadline_resolver is not None
+            else (get_contest_context_resolver() if problem_repo is None else None)
+        )
 
     def submit_code(self, dto: SubmitCodeInputDTO) -> SubmitCodeOutputDTO:
         max_source_bytes = int(
@@ -94,10 +99,17 @@ class SubmissionService:
                 details={"problem_id": dto.problem_id},
             )
 
-        if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
-            validate_allowed_language(dto.language, problem.allowed_languages)
-
         submitted_at = utc_now()
+        if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
+            effective_languages = self._resolve_effective_languages(
+                problem.id,
+                problem.allowed_languages,
+                user_id=dto.user_id,
+                contest_id=dto.contest_id,
+                now=submitted_at,
+            )
+            validate_allowed_language(dto.language, effective_languages)
+
         contest_end = (
             self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
             if self._contest_deadline_resolver is not None
@@ -226,6 +238,28 @@ class SubmissionService:
     def resolve_course_id(self, problem_id: int) -> str:
         problem = self._problem_repo.get_by_id(problem_id)
         return problem.course_id if problem is not None else ""
+
+    def _resolve_effective_languages(
+        self,
+        problem_id: int,
+        problem_languages: tuple[str, ...],
+        *,
+        user_id: int | None,
+        contest_id: int | None,
+        now: object,
+    ) -> tuple[str, ...]:
+        resolver = self._contest_deadline_resolver
+        get_langs = getattr(resolver, "get_effective_allowed_languages", None)
+        if callable(get_langs):
+            override = get_langs(
+                problem_id,
+                user_id=user_id,
+                contest_id=contest_id,
+                now=now,
+            )
+            if override:
+                return tuple(override)
+        return problem_languages
 
     def _safe_release_slot(self, user_id: int, job_id: str) -> None:
         try:

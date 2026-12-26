@@ -6,8 +6,12 @@ from datetime import datetime
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
 from reejudge.core.constants import DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS
-from reejudge.core.enums import ScoringStyle
-from reejudge.core.errors.exceptions import InvalidPayloadError, ResourceNotFoundError
+from reejudge.core.enums import LanguageCode, ScoringStyle
+from reejudge.core.errors.exceptions import (
+    InvalidLanguageError,
+    InvalidPayloadError,
+    ResourceNotFoundError,
+)
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.core.interfaces.broker_interface import ScoreboardCachePort
 from reejudge.core.types import is_set
@@ -39,6 +43,7 @@ from reejudge.modules.problems.repositories.problem_config_repository import (
 
 logger = logging.getLogger(__name__)
 _VALID_STYLES = frozenset({ScoringStyle.ICPC.value, ScoringStyle.IOI.value})
+_VALID_LANGUAGES = frozenset(lang.value for lang in LanguageCode)
 
 
 class ContestService:
@@ -80,6 +85,7 @@ class ContestService:
             end_time=dto.end_time,
             freeze_time=dto.freeze_time,
             penalty_minutes=dto.wrong_submission_penalty_minutes,
+            allowed_languages=dto.allowed_languages,
         )
         self._validate_contest_problems(dto.course_id, dto.problems)
         created = self._contest_repo.create_contest(dto)
@@ -97,12 +103,16 @@ class ContestService:
             if is_set(dto.wrong_submission_penalty_minutes)
             else current.wrong_submission_penalty_minutes
         )
+        allowed_languages = (
+            dto.allowed_languages if is_set(dto.allowed_languages) else current.allowed_languages
+        )
         _validate_contest_params(
             style=style,
             start_time=start_time,
             end_time=end_time,
             freeze_time=freeze_time,
             penalty_minutes=penalty,
+            allowed_languages=allowed_languages,
         )
         if is_set(dto.problems):
             self._validate_contest_problems(current.course_id, dto.problems)
@@ -319,6 +329,7 @@ def _validate_contest_params(
     end_time: datetime,
     freeze_time: datetime | None,
     penalty_minutes: int,
+    allowed_languages: tuple[str, ...] = (),
 ) -> None:
     if style not in _VALID_STYLES:
         raise InvalidPayloadError(
@@ -331,3 +342,10 @@ def _validate_contest_params(
         raise InvalidPayloadError("Contest freeze_time must lie between start_time and end_time.")
     if penalty_minutes < 0:
         raise InvalidPayloadError("wrong_submission_penalty_minutes must be >= 0.")
+    if allowed_languages:
+        invalid = sorted({lang for lang in allowed_languages if lang not in _VALID_LANGUAGES})
+        if invalid:
+            raise InvalidLanguageError(
+                "One or more programming languages are not supported.",
+                details={"field": "allowed_languages", "invalid_languages": invalid},
+            )

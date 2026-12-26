@@ -5,6 +5,7 @@ from datetime import datetime
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
+from reejudge.core.helpers.time_helper import utc_now
 from reejudge.core.types import is_set
 from reejudge.modules.contests.dtos.contest_dto import (
     ContestDTO,
@@ -16,6 +17,7 @@ from reejudge.modules.contests.dtos.contest_dto import (
 )
 from reejudge.modules.contests.models.contest_model import Contest
 from reejudge.modules.contests.models.contest_problem_model import ContestProblem
+from reejudge.modules.contests.models.contest_virtual_session_model import ContestVirtualSession
 from reejudge.modules.submissions.models.submission_model import Submission
 
 
@@ -47,6 +49,7 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
         unfrozen_at=contest.unfrozen_at,
         wrong_submission_penalty_minutes=contest.wrong_submission_penalty_minutes,
         allow_virtual=contest.allow_virtual,
+        allowed_languages=tuple(contest.allowed_languages or ()),
         is_active=contest.is_active,
         created_at=contest.created_at,
         problems=problems,
@@ -73,6 +76,7 @@ class ContestRepository:
                 freeze_time=dto.freeze_time,
                 wrong_submission_penalty_minutes=dto.wrong_submission_penalty_minutes,
                 allow_virtual=dto.allow_virtual,
+                allowed_languages=list(dto.allowed_languages),
                 is_active=dto.is_active,
             )
             _replace_problem_links(contest.id, dto.problems)
@@ -94,10 +98,13 @@ class ContestRepository:
                 "freeze_time",
                 "wrong_submission_penalty_minutes",
                 "allow_virtual",
+                "allowed_languages",
                 "is_active",
             ):
                 val = getattr(dto, field_name)
                 if is_set(val):
+                    if field_name == "allowed_languages" and isinstance(val, tuple):
+                        val = list(val)
                     setattr(contest, field_name, val)
                     changed_fields.append(field_name)
 
@@ -204,6 +211,61 @@ class ContestDeadlineResolver:
             .first()
         )
         return entry.contest.end_time if entry is not None else None
+
+    def get_effective_allowed_languages(
+        self,
+        problem_id: int,
+        *,
+        user_id: int | None = None,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> tuple[str, ...] | None:
+        if contest_id is not None:
+            entry = (
+                ContestProblem.objects.for_problem(problem_id)
+                .filter(contest_id=contest_id)
+                .select_related("contest")
+                .first()
+            )
+            if entry is not None and entry.contest.allowed_languages:
+                return tuple(entry.contest.allowed_languages)
+            return None
+
+        current_time = now or utc_now()
+        active_entries = list(
+            ContestProblem.objects.for_problem(problem_id)
+            .filter(
+                contest__is_active=True,
+                contest__start_time__lte=current_time,
+                contest__end_time__gte=current_time,
+            )
+            .select_related("contest")
+            .order_by("contest__end_time", "contest_id")
+        )
+        for entry in active_entries:
+            if entry.contest.allowed_languages:
+                return tuple(entry.contest.allowed_languages)
+
+        if user_id is not None:
+            virtual_contest_ids = list(
+                ContestVirtualSession.objects.filter(
+                    user_id=user_id,
+                    started_at__lte=current_time,
+                    ends_at__gte=current_time,
+                    contest__is_active=True,
+                ).values_list("contest_id", flat=True)
+            )
+            if virtual_contest_ids:
+                virtual_entries = list(
+                    ContestProblem.objects.for_problem(problem_id)
+                    .filter(contest_id__in=virtual_contest_ids)
+                    .select_related("contest")
+                    .order_by("contest__end_time", "contest_id")
+                )
+                for entry in virtual_entries:
+                    if entry.contest.allowed_languages:
+                        return tuple(entry.contest.allowed_languages)
+        return None
 
     def list_contest_ids_for_problem(self, problem_id: int) -> list[int]:
         return list(

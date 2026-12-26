@@ -26,6 +26,7 @@ from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaf
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.submissions.controllers.requests import (
     CustomRunRequestSerializer,
+    EditorStateQuerySerializer,
     OutputOnlySubmitRequestSerializer,
     SubmitCodeRequestSerializer,
 )
@@ -91,8 +92,15 @@ class ProblemSubmissionsController(ReejudgeAPIView):
             else ""
         )
 
-    def _extract_submit_payload(self, request: Request) -> tuple[str, str]:
+    def _extract_submit_payload(self, request: Request) -> tuple[str, str, int | None]:
         max_source = int(getattr(settings, "REEJUDGE_MAX_SOURCE_BYTES", DEFAULT_MAX_SOURCE_BYTES))
+        raw_contest_id = request.data.get("contest_id")
+        parsed_contest_id: int | None = None
+        if isinstance(raw_contest_id, int) and raw_contest_id > 0:
+            parsed_contest_id = raw_contest_id
+        elif isinstance(raw_contest_id, str) and raw_contest_id.isdigit():
+            parsed_contest_id = int(raw_contest_id)
+
         if "file" in request.FILES:
             uploaded = request.FILES["file"]
             encoded = parse_output_only_zip_payload(
@@ -112,7 +120,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
                 max_files=int(getattr(settings, "REEJUDGE_MAX_ZIP_FILES", DEFAULT_MAX_ZIP_FILES)),
                 max_source_bytes=max_source,
             )
-            return LanguageCode.PY312.value, encoded
+            return LanguageCode.PY312.value, encoded, parsed_contest_id
 
         if "outputs" in request.data:
             oo_serializer = OutputOnlySubmitRequestSerializer(data=request.data)
@@ -121,13 +129,14 @@ class ProblemSubmissionsController(ReejudgeAPIView):
                 oo_serializer.validated_data["outputs"],
                 max_bytes=max_source,
             )
-            return LanguageCode.PY312.value, encoded
+            return LanguageCode.PY312.value, encoded, parsed_contest_id
 
         serializer = SubmitCodeRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return (
             serializer.validated_data["language"],
             serializer.validated_data["source_code"],
+            serializer.validated_data.get("contest_id"),
         )
 
     @extend_schema(
@@ -151,7 +160,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
         ],
     )
     def post(self, request: Request, problem_id: int) -> Response:
-        language, source_code = self._extract_submit_payload(request)
+        language, source_code, contest_id = self._extract_submit_payload(request)
 
         course_id = self._submit_service.resolve_course_id(problem_id)
         is_staff = _is_actor_staff(request, course_id, self.access_port)
@@ -163,6 +172,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
                 language=language,
                 source_code=source_code,
                 is_staff=is_staff,
+                contest_id=contest_id,
             )
         )
         return Response(SubmitCodeResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
@@ -266,6 +276,7 @@ class ProblemCustomRunsController(ReejudgeAPIView):
                 language=serializer.validated_data["language"],
                 source_code=serializer.validated_data["source_code"],
                 custom_input=serializer.validated_data["custom_input"],
+                contest_id=serializer.validated_data.get("contest_id"),
             )
         )
         return Response(CustomRunResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
@@ -566,8 +577,10 @@ class ProblemEditorStateController(ReejudgeAPIView):
         summary="Get initial code editor state for current user",
         description=(
             "Returns the authenticated user's latest submitted source code per language "
-            "(with starter code and empty-string fallbacks) without exposing verdicts or scores."
+            "(with starter code and empty-string fallbacks), workspace flags, and effective "
+            "allowed languages (respecting active or requested contest overrides)."
         ),
+        parameters=[EditorStateQuerySerializer],
         responses={
             200: EditorStateResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -577,9 +590,12 @@ class ProblemEditorStateController(ReejudgeAPIView):
         examples=[EDITOR_STATE_RESPONSE_EXAMPLE],
     )
     def get(self, request: Request, problem_id: int) -> Response:
+        query = EditorStateQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
         dto = self._query_service.get_editor_state(
             problem_id,
             user_id=int(request.user.id or 0),
+            contest_id=query.validated_data.get("contest_id"),
         )
         return Response(EditorStateResponseSerializer(dto).data, status=status.HTTP_200_OK)
 

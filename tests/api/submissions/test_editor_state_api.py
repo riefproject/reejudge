@@ -5,10 +5,20 @@ from datetime import timedelta
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
+from tests.fakes import InMemoryStreamsBroker
 
-from reejudge.core.enums import GradingStatus, LanguageCode, ShowCorrectness, TriggerKind, Verdict
+from reejudge.core.enums import (
+    GradingStatus,
+    LanguageCode,
+    ProblemGradingType,
+    ScoringStyle,
+    ShowCorrectness,
+    TriggerKind,
+    Verdict,
+)
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.bundles.models import TestcaseBundle
+from reejudge.modules.contests.models import Contest, ContestProblem, ContestVirtualSession
 from reejudge.modules.grading.models import GradingRun
 from reejudge.modules.problems.models import ProblemConfig
 from reejudge.modules.submissions.models import Submission, SubmissionSource
@@ -101,6 +111,14 @@ def test_editor_state_api_priorities_user_isolation_and_masking() -> None:
     assert empty_body["default_source_code"] == ""
     assert empty_body["default_source_origin"] == "EMPTY"
     assert empty_body["starter_code"] == {}
+    assert empty_body["grading_type"] == ProblemGradingType.BATCH.value
+    assert empty_body["has_active_bundle"] is False
+    assert empty_body["allow_custom_run"] is True
+
+    # Attach bundle and confirm has_active_bundle reflects it.
+    problem.bank_problem.active_bundle = bundle
+    problem.bank_problem.save(update_fields=["active_bundle"])
+    assert client.get(url).json()["has_active_bundle"] is True
 
     # 3) Starter code configured -> STARTER_CODE.
     bank = problem.bank_problem
@@ -160,3 +178,170 @@ def test_editor_state_api_priorities_user_isolation_and_masking() -> None:
     assert b_resp.json()["default_source_origin"] == "STARTER_CODE"
     assert b_resp.json()["default_source_code"] == "// cpp starter\n"
     assert b_resp.json()["last_submission_id"] is None
+
+
+@pytest.mark.django_db
+def test_contest_language_override_enforced_across_editor_submit_and_custom_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = InMemoryStreamsBroker()
+    monkeypatch.setattr(
+        "reejudge.modules.submissions.services.submission_service.RedisStreamsBrokerClient",
+        lambda: broker,
+    )
+    monkeypatch.setattr(
+        "reejudge.modules.submissions.services.custom_run_service.RedisStreamsBrokerClient",
+        lambda: broker,
+    )
+
+    course_id = "course-v1:Polban+CS303+2026"
+    learner = User.objects.create_user(username="contest_lang_user", password="pw")
+    problem = ProblemConfig.objects.create(
+        usage_key="block-v1:Polban+CS303+2026+type@reejudge+block@override_p1",
+        course_id=course_id,
+        slug="override-p1",
+        allowed_languages=[
+            LanguageCode.CPP20.value,
+            LanguageCode.PY312.value,
+            LanguageCode.JAVA21.value,
+        ],
+        grading_type=ProblemGradingType.BATCH.value,
+        allow_custom_run=True,
+    )
+    bundle = TestcaseBundle.objects.create(
+        problem=problem,
+        sha256="d" * 64,
+        storage_path="reejudge/bundles/override/ddd.zip",
+        archive_size_bytes=128,
+        file_count=2,
+        manifest_json={"schema_version": 1, "mode": "BATCH", "subtasks": [], "test_groups": []},
+        uploaded_by_user_id=learner.id,
+    )
+    problem.bank_problem.active_bundle = bundle
+    problem.bank_problem.save(update_fields=["active_bundle"])
+
+    now = utc_now()
+    # Active official contest restricts allowed_languages to CPP20 only.
+    active_contest = Contest.objects.create(
+        course_id=course_id,
+        title="Active Override Contest",
+        style=ScoringStyle.ICPC.value,
+        start_time=now - timedelta(hours=1),
+        end_time=now + timedelta(hours=2),
+        allowed_languages=[LanguageCode.CPP20.value],
+        is_active=True,
+    )
+    ContestProblem.objects.create(
+        contest=active_contest,
+        problem=problem,
+        alias="A",
+        sort_order=0,
+    )
+
+    client = APIClient()
+    client.force_authenticate(user=learner)
+
+    # 1) Automatic active official contest override on editor-state.
+    es_resp = client.get(f"/api/reejudge/v1/problems/{problem.id}/editor-state/")
+    assert es_resp.status_code == 200
+    es_body = es_resp.json()
+    assert es_body["allowed_languages"] == ["CPP20"]
+    assert es_body["default_language"] == "CPP20"
+    assert es_body["grading_type"] == ProblemGradingType.BATCH.value
+    assert es_body["has_active_bundle"] is True
+    assert es_body["allow_custom_run"] is True
+
+    # 2) Submit with PY312 rejected (400 INVALID_LANGUAGE); CPP20 accepted (202).
+    bad_sub = client.post(
+        f"/api/reejudge/v1/problems/{problem.id}/submissions/",
+        {"language": "PY312", "source_code": "print(1)\n"},
+        format="json",
+    )
+    assert bad_sub.status_code == 400
+    assert bad_sub.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+    ok_sub = client.post(
+        f"/api/reejudge/v1/problems/{problem.id}/submissions/",
+        {"language": "CPP20", "source_code": "int main() { return 0; }\n"},
+        format="json",
+    )
+    assert ok_sub.status_code == 202
+
+    # 3) Custom run with PY312 rejected; CPP20 accepted (202).
+    bad_cr = client.post(
+        f"/api/reejudge/v1/problems/{problem.id}/custom-runs/",
+        {"language": "PY312", "source_code": "print(1)\n", "custom_input": "1\n"},
+        format="json",
+    )
+    assert bad_cr.status_code == 400
+    assert bad_cr.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+    ok_cr = client.post(
+        f"/api/reejudge/v1/problems/{problem.id}/custom-runs/",
+        {
+            "language": "CPP20",
+            "source_code": "int main() { return 0; }\n",
+            "custom_input": "1\n",
+        },
+        format="json",
+    )
+    assert ok_cr.status_code == 202
+
+    # 4) Ended official contest: without virtual session -> falls back to problem languages.
+    active_contest.start_time = now - timedelta(hours=5)
+    active_contest.end_time = now - timedelta(hours=2)
+    active_contest.allowed_languages = [LanguageCode.JAVA21.value]
+    active_contest.allow_virtual = True
+    active_contest.save(
+        update_fields=["start_time", "end_time", "allowed_languages", "allow_virtual"]
+    )
+
+    fallback_resp = client.get(f"/api/reejudge/v1/problems/{problem.id}/editor-state/")
+    assert fallback_resp.status_code == 200
+    assert fallback_resp.json()["allowed_languages"] == ["CPP20", "PY312", "JAVA21"]
+
+    # Explicit ?contest_id=<id> applies that contest's override even outside live window.
+    explicit_resp = client.get(
+        f"/api/reejudge/v1/problems/{problem.id}/editor-state/?contest_id={active_contest.id}"
+    )
+    assert explicit_resp.status_code == 200
+    assert explicit_resp.json()["allowed_languages"] == ["JAVA21"]
+
+    # 5) Active virtual contest session automatically applies contest override without contest_id.
+    ContestVirtualSession.objects.create(
+        contest=active_contest,
+        user_id=learner.id,
+        started_at=now - timedelta(minutes=10),
+        ends_at=now + timedelta(hours=1),
+    )
+    virtual_resp = client.get(f"/api/reejudge/v1/problems/{problem.id}/editor-state/")
+    assert virtual_resp.status_code == 200
+    assert virtual_resp.json()["allowed_languages"] == ["JAVA21"]
+
+    virtual_bad_sub = client.post(
+        f"/api/reejudge/v1/problems/{problem.id}/submissions/",
+        {"language": "CPP20", "source_code": "int main() {}\n"},
+        format="json",
+    )
+    assert virtual_bad_sub.status_code == 400
+    assert virtual_bad_sub.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+
+@pytest.mark.django_db
+def test_editor_state_exposes_output_only_and_custom_run_disabled_flags() -> None:
+    learner = User.objects.create_user(username="oo_editor_user", password="pw")
+    problem = ProblemConfig.objects.create(
+        usage_key="block-v1:Polban+CS303+2026+type@reejudge+block@oo_flags",
+        course_id="course-v1:Polban+CS303+2026",
+        slug="oo-flags",
+        grading_type=ProblemGradingType.OUTPUT_ONLY.value,
+        allow_custom_run=False,
+    )
+    client = APIClient()
+    client.force_authenticate(user=learner)
+    resp = client.get(f"/api/reejudge/v1/problems/{problem.id}/editor-state/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["grading_type"] == ProblemGradingType.OUTPUT_ONLY.value
+    assert body["has_active_bundle"] is False
+    assert body["allow_custom_run"] is False

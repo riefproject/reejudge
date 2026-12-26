@@ -41,3 +41,9 @@ class ReejudgeConfig(AppConfig):
     verbose_name = "Reejudge Online Judge"
     default_auto_field = "django.db.models.BigAutoField"
     plugin_app = _PLUGIN_APP_CONFIG
+
+    def ready(self) -> None:
+        from reejudge.core.contest_registry import register_contest_context_resolver
+        from reejudge.modules.contests.repositories import ContestDeadlineResolver
+
+        register_contest_context_resolver(ContestDeadlineResolver())

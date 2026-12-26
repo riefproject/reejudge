@@ -15,6 +15,7 @@ from reejudge.core.constants import (
     DEFAULT_MAX_SOURCE_BYTES,
     DEFAULT_PENDING_SLOT_TTL_SECONDS,
 )
+from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.enums import GradingStatus, ProblemGradingType
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
@@ -30,7 +31,10 @@ from reejudge.core.interfaces.storage_interface import BundleStoragePort
 from reejudge.core.storage_adapter import DjangoBundleStorageAdapter
 from reejudge.modules.bundles.interfaces import TestcaseBundleRepositoryPort
 from reejudge.modules.bundles.repositories import TestcaseBundleRepository
-from reejudge.modules.problems.interfaces import ProblemConfigRepositoryPort
+from reejudge.modules.problems.interfaces import (
+    ContestDeadlineResolverPort,
+    ProblemConfigRepositoryPort,
+)
 from reejudge.modules.problems.repositories import ProblemConfigRepository
 from reejudge.modules.submissions.dtos import CustomRunInputDTO, CustomRunOutputDTO
 from reejudge.modules.submissions.helpers import (
@@ -56,6 +60,7 @@ class CustomRunService:
         custom_run_repo: CustomRunRepositoryPort | None = None,
         broker: JobBrokerPort | None = None,
         storage: BundleStoragePort | None = None,
+        contest_deadline_resolver: ContestDeadlineResolverPort | None = None,
     ) -> None:
         self._problem_repo: ProblemConfigRepositoryPort = (
             problem_repo if problem_repo is not None else ProblemConfigRepository()
@@ -69,6 +74,11 @@ class CustomRunService:
         self._broker: JobBrokerPort = broker if broker is not None else RedisStreamsBrokerClient()
         self._storage: BundleStoragePort = (
             storage if storage is not None else DjangoBundleStorageAdapter()
+        )
+        self._contest_deadline_resolver = (
+            contest_deadline_resolver
+            if contest_deadline_resolver is not None
+            else (get_contest_context_resolver() if problem_repo is None else None)
         )
 
     def run_custom(self, dto: CustomRunInputDTO) -> CustomRunOutputDTO:
@@ -92,7 +102,22 @@ class CustomRunService:
                 "Custom run is disabled for this problem.",
                 details={"problem_id": dto.problem_id},
             )
-        validate_allowed_language(dto.language, problem.allowed_languages)
+        effective_languages = problem.allowed_languages
+        get_langs = getattr(
+            self._contest_deadline_resolver,
+            "get_effective_allowed_languages",
+            None,
+        )
+        if callable(get_langs):
+            override = get_langs(
+                problem.id,
+                user_id=dto.user_id,
+                contest_id=dto.contest_id,
+                now=utc_now(),
+            )
+            if override:
+                effective_languages = tuple(override)
+        validate_allowed_language(dto.language, effective_languages)
 
         job_id = str(uuid.uuid4())
         max_pending = int(

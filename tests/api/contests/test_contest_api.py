@@ -246,3 +246,93 @@ def test_contest_crud_leaderboard_freeze_staff_exclusion_cache_and_my_submission
     assert by_problem[prob_practice.id]["verdict"] == "HIDDEN"
     assert by_problem[prob_practice.id]["raw_score"] is None
     assert by_problem[prob_practice.id]["is_masked"] is True
+
+
+@pytest.mark.django_db
+def test_contest_allowed_languages_crud_and_validation() -> None:
+    course_id = "course-v1:Polban+CS205+2026"
+    user_model = get_user_model()
+    staff = user_model.objects.create_user(username="lang_staff", password="pw", is_staff=True)
+    learner = user_model.objects.create_user(username="lang_learner", password="pw")
+    prob, _ = _create_problem_with_bundle(course_id, "lang-prob")
+
+    now = utc_now()
+    start = now - timedelta(hours=1)
+    end = now + timedelta(hours=2)
+
+    client = APIClient()
+    client.force_authenticate(user=staff)
+
+    # Invalid language code rejected with 400 INVALID_LANGUAGE.
+    invalid = client.post(
+        f"/api/reejudge/v1/admin/courses/{course_id}/contests/",
+        {
+            "title": "Bad Lang Contest",
+            "style": ScoringStyle.IOI.value,
+            "start_time": start.isoformat(),
+            "end_time": end.isoformat(),
+            "allowed_languages": ["COBOL"],
+            "problems": [{"problem_id": prob.id, "alias": "A", "sort_order": 0}],
+        },
+        format="json",
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+    # Create contest with explicit allowed_languages override (deduplicated).
+    created = client.post(
+        f"/api/reejudge/v1/admin/courses/{course_id}/contests/",
+        {
+            "title": "C++ Only Contest",
+            "style": ScoringStyle.IOI.value,
+            "start_time": start.isoformat(),
+            "end_time": end.isoformat(),
+            "allowed_languages": ["CPP20", "CPP20", "PY312"],
+            "problems": [{"problem_id": prob.id, "alias": "A", "sort_order": 0}],
+        },
+        format="json",
+    )
+    assert created.status_code == 201
+    contest_id = created.json()["id"]
+    assert created.json()["allowed_languages"] == ["CPP20", "PY312"]
+
+    # Learner list endpoint exposes allowed_languages.
+    client.force_authenticate(user=learner)
+    listed = client.get(f"/api/reejudge/v1/courses/{course_id}/contests/")
+    assert listed.status_code == 200
+    assert listed.json()["results"][0]["allowed_languages"] == ["CPP20", "PY312"]
+
+    # Admin PATCH invalid language rejected; empty list / null clears override.
+    client.force_authenticate(user=staff)
+    bad_patch = client.patch(
+        f"/api/reejudge/v1/admin/contests/{contest_id}/",
+        {"allowed_languages": ["UNKNOWN_LANG"]},
+        format="json",
+    )
+    assert bad_patch.status_code == 400
+    assert bad_patch.json()["error"]["code"] == "INVALID_LANGUAGE"
+
+    cleared = client.patch(
+        f"/api/reejudge/v1/admin/contests/{contest_id}/",
+        {"allowed_languages": []},
+        format="json",
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["allowed_languages"] == []
+
+    # Null also resets to inherit ([]).
+    re_set = client.patch(
+        f"/api/reejudge/v1/admin/contests/{contest_id}/",
+        {"allowed_languages": ["CPP20"]},
+        format="json",
+    )
+    assert re_set.status_code == 200
+    assert re_set.json()["allowed_languages"] == ["CPP20"]
+
+    cleared_null = client.patch(
+        f"/api/reejudge/v1/admin/contests/{contest_id}/",
+        {"allowed_languages": None},
+        format="json",
+    )
+    assert cleared_null.status_code == 200
+    assert cleared_null.json()["allowed_languages"] == []

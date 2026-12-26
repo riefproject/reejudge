@@ -21,6 +21,7 @@ class Contest(models.Model):
     unfrozen_at = models.DateTimeField(null=True, blank=True)
     wrong_submission_penalty_minutes = models.IntegerField(default=20)
     allow_virtual = models.BooleanField(default=False)
+    allowed_languages = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=utc_now)
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from reejudge.core.enums import LanguageCode, StatementFormat
+from reejudge.core.enums import LanguageCode, ProblemGradingType, StatementFormat
 from reejudge.modules.problems.helpers.starter_code_helper import filter_starter_code_for_languages
 from reejudge.modules.submissions.dtos.editor_state_dto import (
     EditorStateDTO,
@@ -23,6 +23,9 @@ def resolve_editor_state(
     memory_limit_kb: int = 262144,
     statement_format: str = StatementFormat.MARKDOWN.value,
     statement_html: str = "",
+    grading_type: str = ProblemGradingType.BATCH.value,
+    has_active_bundle: bool = False,
+    allow_custom_run: bool = True,
 ) -> EditorStateDTO:
     allowed_tuple = tuple(allowed_languages)
     filtered_starter = filter_starter_code_for_languages(starter_code, allowed_tuple)
@@ -90,4 +93,7 @@ def resolve_editor_state(
         memory_limit_kb=memory_limit_kb,
         statement_format=statement_format,
         statement_html=statement_html,
+        grading_type=grading_type,
+        has_active_bundle=has_active_bundle,
+        allow_custom_run=allow_custom_run,
     )

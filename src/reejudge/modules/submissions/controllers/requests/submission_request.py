@@ -16,6 +16,12 @@ class SubmitCodeRequestSerializer(serializers.Serializer):
         trim_whitespace=False,
         help_text="UTF-8 source code (max 50 KB).",
     )
+    contest_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text="Optional contest context ID for contest-level language rules.",
+    )
 
 
 class OutputOnlySubmitRequestSerializer(serializers.Serializer):
@@ -34,12 +40,33 @@ class CustomRunRequestSerializer(serializers.Serializer):
         trim_whitespace=False,
         help_text="UTF-8 source code (max 50 KB).",
     )
+    contest_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text="Optional contest context ID for contest-level language rules.",
+    )
     custom_input = serializers.CharField(
         required=False,
         default="",
         allow_blank=True,
         trim_whitespace=False,
         help_text="Optional custom stdin payload (max 64 KB).",
+    )
+    contest_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text="Optional contest context ID for contest-level language rules.",
+    )
+
+
+class EditorStateQuerySerializer(serializers.Serializer):
+    contest_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        help_text="Optional contest ID to apply contest-level allowed_languages override.",
     )
 
 

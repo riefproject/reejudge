@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.enums import GradingStatus
 from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
 from reejudge.core.helpers.time_helper import utc_now
@@ -75,7 +76,11 @@ class SubmissionQueryService:
         self._submission_repo: SubmissionRepositoryPort = (
             submission_repo if submission_repo is not None else SubmissionRepository()
         )
-        self._contest_deadline_resolver = contest_deadline_resolver
+        self._contest_deadline_resolver = (
+            contest_deadline_resolver
+            if contest_deadline_resolver is not None
+            else (get_contest_context_resolver() if problem_repo is None else None)
+        )
 
     def list_problem_submissions_for_user(
         self,
@@ -269,21 +274,43 @@ class SubmissionQueryService:
         record = self._submission_repo.get_submission_with_latest_run(submission_id)
         return record.course_id if record is not None else ""
 
-    def get_editor_state(self, problem_id: int, *, user_id: int) -> EditorStateDTO:
+    def get_editor_state(
+        self,
+        problem_id: int,
+        *,
+        user_id: int,
+        contest_id: int | None = None,
+    ) -> EditorStateDTO:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
             raise ResourceNotFoundError(
                 "Problem configuration not found.",
                 details={"problem_id": problem_id},
             )
+        effective_languages = problem.allowed_languages
+        get_langs = getattr(
+            self._contest_deadline_resolver,
+            "get_effective_allowed_languages",
+            None,
+        )
+        if callable(get_langs):
+            override = get_langs(
+                problem.id,
+                user_id=user_id,
+                contest_id=contest_id,
+                now=utc_now(),
+            )
+            if override:
+                effective_languages = tuple(override)
+
         latest_by_lang = self._submission_repo.find_latest_with_source_per_language(
             problem_id,
             user_id,
-            problem.allowed_languages,
+            effective_languages,
         )
         return resolve_editor_state(
             problem_id=problem.id,
-            allowed_languages=problem.allowed_languages,
+            allowed_languages=effective_languages,
             starter_code=problem.starter_code,
             latest_submissions=latest_by_lang,
             bank_problem_id=problem.bank_problem_id,
@@ -291,6 +318,9 @@ class SubmissionQueryService:
             memory_limit_kb=problem.memory_limit_kb,
             statement_format=problem.statement_format,
             statement_html=problem.statement_html,
+            grading_type=problem.grading_type,
+            has_active_bundle=problem.active_bundle_id is not None,
+            allow_custom_run=problem.allow_custom_run,
         )
 
     def resolve_course_id_for_problem(self, problem_id: int) -> str:

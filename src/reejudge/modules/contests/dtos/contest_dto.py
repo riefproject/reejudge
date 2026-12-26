@@ -40,6 +40,7 @@ class ContestDTO:
     problems: tuple[ContestProblemItemDTO, ...] = ()
     unfrozen_at: datetime | None = None
     allow_virtual: bool = False
+    allowed_languages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ class CreateContestInputDTO:
     wrong_submission_penalty_minutes: int = 20
     is_active: bool = True
     allow_virtual: bool = False
+    allowed_languages: tuple[str, ...] = ()
     problems: tuple[ContestProblemEntryInputDTO, ...] = ()
 
 
@@ -66,6 +68,7 @@ class UpdateContestInputDTO:
     wrong_submission_penalty_minutes: MaybeUnset[int] = UNSET
     is_active: MaybeUnset[bool] = UNSET
     allow_virtual: MaybeUnset[bool] = UNSET
+    allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
     problems: MaybeUnset[tuple[ContestProblemEntryInputDTO, ...]] = UNSET
 
 

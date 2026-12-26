@@ -24,6 +24,11 @@ class ContestResponseSerializer(serializers.Serializer):
     unfrozen_at = serializers.DateTimeField(allow_null=True)
     wrong_submission_penalty_minutes = serializers.IntegerField()
     allow_virtual = serializers.BooleanField()
+    allowed_languages = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        default=list,
+    )
     is_active = serializers.BooleanField()
     created_at = serializers.DateTimeField()
     problems = ContestProblemItemResponseSerializer(many=True)
