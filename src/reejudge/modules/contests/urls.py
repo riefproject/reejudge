@@ -8,8 +8,10 @@ from reejudge.modules.contests.controllers import (
     AdminContestClarificationsController,
     AdminContestDetailController,
     AdminContestLeaderboardExportController,
+    AdminContestSyncSubsectionController,
     AdminContestUnfreezeController,
     AdminCourseContestCreateController,
+    AdminCourseSubsectionsController,
     ContestClarificationsController,
     ContestLeaderboardController,
     ContestVirtualMeController,
@@ -24,9 +26,19 @@ urlpatterns = [
         name="reejudge-admin-course-contests",
     ),
     path(
+        "admin/courses/<str:course_id>/subsections/",
+        AdminCourseSubsectionsController.as_view(),
+        name="reejudge-admin-course-subsections",
+    ),
+    path(
         "admin/contests/<int:contest_id>/",
         AdminContestDetailController.as_view(),
         name="reejudge-admin-contest-detail",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/sync-subsection/",
+        AdminContestSyncSubsectionController.as_view(),
+        name="reejudge-admin-contest-sync-subsection",
     ),
     path(
         "admin/contests/<int:contest_id>/unfreeze/",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from reejudge.core.enums import ScoringStyle
+from reejudge.core.enums import ScoreboardVisibility, ScoringStyle
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.contests.builders.contest_builder import ContestQuerySet
 
@@ -22,6 +22,18 @@ class Contest(models.Model):
     wrong_submission_penalty_minutes = models.IntegerField(default=20)
     allow_virtual = models.BooleanField(default=False)
     allowed_languages = models.JSONField(default=list, blank=True)
+    bound_subsection_usage_key = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        unique=True,
+    )
+    enforce_exam_window = models.BooleanField(default=False)
+    scoreboard_visibility = models.CharField(
+        max_length=16,
+        choices=[(v.value, v.value) for v in ScoreboardVisibility],
+        default=ScoreboardVisibility.PUBLIC.value,
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=utc_now)
 

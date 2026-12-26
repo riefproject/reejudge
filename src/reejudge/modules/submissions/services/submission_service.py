@@ -41,6 +41,7 @@ from reejudge.modules.submissions.helpers import (
     build_submit_job_message,
     compute_source_sha256,
     determine_submit_priority,
+    raise_if_exam_window_blocked,
     validate_allowed_language,
     validate_source_code,
 )
@@ -100,6 +101,13 @@ class SubmissionService:
             )
 
         submitted_at = utc_now()
+        if not dto.is_staff:
+            get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
+            if callable(get_block):
+                raise_if_exam_window_blocked(
+                    get_block(problem.id, contest_id=dto.contest_id, now=submitted_at),
+                    allow_after_end=False,
+                )
         if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
             effective_languages = self._resolve_effective_languages(
                 problem.id,

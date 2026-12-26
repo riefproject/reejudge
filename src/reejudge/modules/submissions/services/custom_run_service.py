@@ -42,6 +42,7 @@ from reejudge.modules.submissions.helpers import (
     determine_submit_priority,
     extract_output_only_inputs_zip,
     extract_sample_testcases,
+    raise_if_exam_window_blocked,
     validate_allowed_language,
     validate_custom_input,
     validate_source_code,
@@ -102,6 +103,14 @@ class CustomRunService:
                 "Custom run is disabled for this problem.",
                 details={"problem_id": dto.problem_id},
             )
+        now = utc_now()
+        if not dto.is_staff:
+            self._check_exam_window(
+                problem.id,
+                contest_id=dto.contest_id,
+                now=now,
+                allow_after_end=False,
+            )
         effective_languages = problem.allowed_languages
         get_langs = getattr(
             self._contest_deadline_resolver,
@@ -113,7 +122,7 @@ class CustomRunService:
                 problem.id,
                 user_id=dto.user_id,
                 contest_id=dto.contest_id,
-                now=utc_now(),
+                now=now,
             )
             if override:
                 effective_languages = tuple(override)
@@ -203,12 +212,25 @@ class CustomRunService:
             )
         return output
 
-    def get_sample_testcases(self, problem_id: int) -> list[dict[str, Any]]:
+    def get_sample_testcases(
+        self,
+        problem_id: int,
+        *,
+        is_staff: bool = False,
+        contest_id: int | None = None,
+    ) -> list[dict[str, Any]]:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
             raise ResourceNotFoundError(
                 "Problem configuration not found.",
                 details={"problem_id": problem_id},
+            )
+        if not is_staff:
+            self._check_exam_window(
+                problem.id,
+                contest_id=contest_id,
+                now=utc_now(),
+                allow_after_end=True,
             )
         if problem.active_bundle_id is None:
             return []
@@ -219,12 +241,25 @@ class CustomRunService:
             zip_bytes = stream.read()
         return extract_sample_testcases(zip_bytes, bundle.manifest_json)
 
-    def get_output_only_inputs_zip(self, problem_id: int) -> bytes:
+    def get_output_only_inputs_zip(
+        self,
+        problem_id: int,
+        *,
+        is_staff: bool = False,
+        contest_id: int | None = None,
+    ) -> bytes:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
             raise ResourceNotFoundError(
                 "Problem configuration not found.",
                 details={"problem_id": problem_id},
+            )
+        if not is_staff:
+            self._check_exam_window(
+                problem.id,
+                contest_id=contest_id,
+                now=utc_now(),
+                allow_after_end=True,
             )
         if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
             raise InvalidPayloadError(
@@ -249,6 +284,21 @@ class CustomRunService:
     def resolve_course_id(self, problem_id: int) -> str:
         problem = self._problem_repo.get_by_id(problem_id)
         return problem.course_id if problem is not None else ""
+
+    def _check_exam_window(
+        self,
+        problem_id: int,
+        *,
+        contest_id: int | None,
+        now: object,
+        allow_after_end: bool,
+    ) -> None:
+        get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
+        if callable(get_block):
+            raise_if_exam_window_blocked(
+                get_block(problem_id, contest_id=contest_id, now=now),
+                allow_after_end=allow_after_end,
+            )
 
     def _safe_release_slot(self, user_id: int, job_id: str) -> None:
         try:

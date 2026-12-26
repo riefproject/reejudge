@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from reejudge.core.enums import ScoreboardVisibility
 from reejudge.core.types import UNSET, MaybeUnset
 
 
@@ -41,6 +42,9 @@ class ContestDTO:
     unfrozen_at: datetime | None = None
     allow_virtual: bool = False
     allowed_languages: tuple[str, ...] = ()
+    bound_subsection_usage_key: str | None = None
+    enforce_exam_window: bool = False
+    scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,14 +52,18 @@ class CreateContestInputDTO:
     course_id: str
     title: str
     style: str
-    start_time: datetime
-    end_time: datetime
+    start_time: datetime | None = None
+    end_time: datetime | None = None
     freeze_time: datetime | None = None
     wrong_submission_penalty_minutes: int = 20
     is_active: bool = True
     allow_virtual: bool = False
     allowed_languages: tuple[str, ...] = ()
+    bound_subsection_usage_key: str | None = None
+    enforce_exam_window: bool | None = None
+    scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
     problems: tuple[ContestProblemEntryInputDTO, ...] = ()
+    actor_user_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +77,33 @@ class UpdateContestInputDTO:
     is_active: MaybeUnset[bool] = UNSET
     allow_virtual: MaybeUnset[bool] = UNSET
     allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
+    bound_subsection_usage_key: MaybeUnset[str | None] = UNSET
+    enforce_exam_window: MaybeUnset[bool] = UNSET
+    scoreboard_visibility: MaybeUnset[str] = UNSET
     problems: MaybeUnset[tuple[ContestProblemEntryInputDTO, ...]] = UNSET
+    actor_user_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CourseSubsectionSummaryDTO:
+    usage_key: str
+    course_id: str
+    chapter_title: str
+    display_name: str
+    format: str
+    graded: bool
+    start: datetime | None
+    due: datetime | None
+    is_time_limited: bool = False
+    default_time_limit_minutes: int | None = None
+    is_proctored_exam: bool = False
+    is_practice_exam: bool = False
+    hide_after_due: bool = False
+    is_exam_like: bool = False
+    exam_signals: tuple[str, ...] = ()
+    problem_ids: tuple[int, ...] = ()
+    bound_contest_id: int | None = None
+    bound_contest_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

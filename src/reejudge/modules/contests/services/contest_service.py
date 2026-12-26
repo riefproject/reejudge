@@ -6,18 +6,21 @@ from datetime import datetime
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
 from reejudge.core.constants import DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS
-from reejudge.core.enums import LanguageCode, ScoringStyle
+from reejudge.core.enums import LanguageCode, ScoreboardVisibility, ScoringStyle
 from reejudge.core.errors.exceptions import (
+    ConflictError,
     InvalidLanguageError,
     InvalidPayloadError,
     ResourceNotFoundError,
+    ScoreboardHiddenError,
 )
-from reejudge.core.helpers.time_helper import utc_now
+from reejudge.core.helpers.time_helper import to_utc, utc_now
 from reejudge.core.interfaces.broker_interface import ScoreboardCachePort
-from reejudge.core.types import is_set
+from reejudge.core.types import UNSET, is_set
 from reejudge.modules.contests.dtos.contest_dto import (
     ContestDTO,
     ContestProblemEntryInputDTO,
+    CourseSubsectionSummaryDTO,
     CreateContestInputDTO,
     LeaderboardDTO,
     UpdateContestInputDTO,
@@ -28,8 +31,17 @@ from reejudge.modules.contests.helpers.leaderboard_helper import (
     leaderboard_from_cache_dict,
     resolve_scoreboard_view,
 )
+from reejudge.modules.contests.helpers.subsection_binding_helper import (
+    build_synced_problem_entries,
+    is_scoreboard_hidden_for_learner,
+)
 from reejudge.modules.contests.helpers.virtual_scoreboard_helper import (
     build_virtual_ghost_leaderboard,
+)
+from reejudge.modules.contests.interfaces import (
+    CourseSubsectionSyncPort,
+    SubsectionSnapshotDTO,
+    get_subsection_sync_store,
 )
 from reejudge.modules.contests.repositories.contest_repository import ContestRepository
 from reejudge.modules.contests.repositories.contest_v2_repository import (
@@ -44,6 +56,7 @@ from reejudge.modules.problems.repositories.problem_config_repository import (
 logger = logging.getLogger(__name__)
 _VALID_STYLES = frozenset({ScoringStyle.ICPC.value, ScoringStyle.IOI.value})
 _VALID_LANGUAGES = frozenset(lang.value for lang in LanguageCode)
+_VALID_VISIBILITIES = frozenset(v.value for v in ScoreboardVisibility)
 
 
 class ContestService:
@@ -54,6 +67,7 @@ class ContestService:
         virtual_repo: ContestVirtualSessionRepository | None = None,
         problem_repo: ProblemConfigRepositoryPort | None = None,
         scoreboard_cache: ScoreboardCachePort | None = None,
+        subsection_sync_store: CourseSubsectionSyncPort | None = None,
     ) -> None:
         self._contest_repo = contest_repo or ContestRepository()
         self._virtual_repo = virtual_repo or ContestVirtualSessionRepository()
@@ -61,9 +75,54 @@ class ContestService:
             problem_repo if problem_repo is not None else ProblemConfigRepository()
         )
         self._scoreboard_cache = scoreboard_cache
+        self._subsection_sync_store = (
+            subsection_sync_store
+            if subsection_sync_store is not None
+            else (get_subsection_sync_store() if contest_repo is None else None)
+        )
 
     def list_course_contests(self, course_id: str) -> list[ContestDTO]:
         return self._contest_repo.list_for_course(course_id)
+
+    def list_course_subsections(self, course_id: str) -> list[CourseSubsectionSummaryDTO]:
+        if self._subsection_sync_store is None:
+            return []
+        snapshots = self._subsection_sync_store.list_course_subsections(course_id)
+        bound_by_key = {
+            c.bound_subsection_usage_key: c
+            for c in self._contest_repo.list_bound_for_course(course_id)
+            if c.bound_subsection_usage_key
+        }
+        summaries: list[CourseSubsectionSummaryDTO] = []
+        for snap in snapshots:
+            problem_ids = self._resolve_problem_ids_for_usage_keys(
+                course_id,
+                snap.problem_usage_keys,
+            )
+            bound = bound_by_key.get(snap.usage_key)
+            summaries.append(
+                CourseSubsectionSummaryDTO(
+                    usage_key=snap.usage_key,
+                    course_id=snap.course_id,
+                    chapter_title=snap.chapter_title,
+                    display_name=snap.display_name,
+                    format=snap.format,
+                    graded=snap.graded,
+                    start=snap.start,
+                    due=snap.due,
+                    is_time_limited=snap.is_time_limited,
+                    default_time_limit_minutes=snap.default_time_limit_minutes,
+                    is_proctored_exam=snap.is_proctored_exam,
+                    is_practice_exam=snap.is_practice_exam,
+                    hide_after_due=snap.hide_after_due,
+                    is_exam_like=snap.is_exam_like,
+                    exam_signals=snap.exam_signals,
+                    problem_ids=tuple(problem_ids),
+                    bound_contest_id=bound.id if bound is not None else None,
+                    bound_contest_title=bound.title if bound is not None else None,
+                )
+            )
+        return summaries
 
     def get_contest(self, contest_id: int) -> ContestDTO:
         contest = self._contest_repo.get_by_id(contest_id)
@@ -79,21 +138,81 @@ class ContestService:
         return contest.course_id if contest is not None else ""
 
     def create_contest(self, dto: CreateContestInputDTO) -> ContestDTO:
+        bound_key = (dto.bound_subsection_usage_key or "").strip() or None
+        snapshot: SubsectionSnapshotDTO | None = None
+        if bound_key is not None:
+            self._ensure_subsection_not_bound(bound_key, exclude_contest_id=None)
+            snapshot = self._require_subsection_snapshot(dto.course_id, bound_key)
+
+        start_time = dto.start_time or (snapshot.start if snapshot is not None else None)
+        end_time = dto.end_time or (snapshot.due if snapshot is not None else None)
+        if start_time is None or end_time is None:
+            raise InvalidPayloadError(
+                "Contest start_time and end_time are required "
+                "(or set start and due on the bound Studio subsection).",
+                details={"bound_subsection_usage_key": bound_key},
+            )
+
+        enforce_exam_window = (
+            dto.enforce_exam_window
+            if dto.enforce_exam_window is not None
+            else (bound_key is not None)
+        )
         _validate_contest_params(
             style=dto.style,
-            start_time=dto.start_time,
-            end_time=dto.end_time,
+            start_time=start_time,
+            end_time=end_time,
             freeze_time=dto.freeze_time,
             penalty_minutes=dto.wrong_submission_penalty_minutes,
             allowed_languages=dto.allowed_languages,
+            scoreboard_visibility=dto.scoreboard_visibility,
+            enforce_exam_window=enforce_exam_window,
+            allow_virtual=dto.allow_virtual,
         )
-        self._validate_contest_problems(dto.course_id, dto.problems)
-        created = self._contest_repo.create_contest(dto)
+
+        problems = dto.problems
+        if bound_key is not None and not problems and snapshot is not None:
+            problem_ids = self._resolve_problem_ids_for_usage_keys(
+                dto.course_id,
+                snapshot.problem_usage_keys,
+            )
+            problems = build_synced_problem_entries(problem_ids)
+        self._validate_contest_problems(dto.course_id, problems)
+
+        resolved_dto = replace(
+            dto,
+            start_time=start_time,
+            end_time=end_time,
+            bound_subsection_usage_key=bound_key,
+            enforce_exam_window=enforce_exam_window,
+            problems=problems,
+        )
+        created = self._contest_repo.create_contest(resolved_dto)
+        if bound_key is not None and self._schedule_differs_from_snapshot(
+            start_time, end_time, snapshot
+        ):
+            self._push_schedule_to_studio(
+                bound_key,
+                start=start_time,
+                due=end_time,
+                user_id=dto.actor_user_id,
+            )
         self._safe_invalidate_cache(created.id)
         return created
 
     def update_contest(self, contest_id: int, dto: UpdateContestInputDTO) -> ContestDTO:
         current = self.get_contest(contest_id)
+        bound_key = current.bound_subsection_usage_key
+        newly_bound = False
+        snapshot: SubsectionSnapshotDTO | None = None
+        if is_set(dto.bound_subsection_usage_key):
+            raw_bound = dto.bound_subsection_usage_key
+            bound_key = (raw_bound or "").strip() or None
+            if bound_key != current.bound_subsection_usage_key and bound_key is not None:
+                newly_bound = True
+                self._ensure_subsection_not_bound(bound_key, exclude_contest_id=contest_id)
+                snapshot = self._require_subsection_snapshot(current.course_id, bound_key)
+
         style = dto.style if is_set(dto.style) else current.style
         start_time = dto.start_time if is_set(dto.start_time) else current.start_time
         end_time = dto.end_time if is_set(dto.end_time) else current.end_time
@@ -106,6 +225,22 @@ class ContestService:
         allowed_languages = (
             dto.allowed_languages if is_set(dto.allowed_languages) else current.allowed_languages
         )
+        scoreboard_visibility = (
+            dto.scoreboard_visibility
+            if is_set(dto.scoreboard_visibility)
+            else current.scoreboard_visibility
+        )
+        enforce_exam_window = (
+            dto.enforce_exam_window
+            if is_set(dto.enforce_exam_window)
+            else (True if newly_bound else current.enforce_exam_window)
+        )
+        allow_virtual = (
+            dto.allow_virtual
+            if is_set(dto.allow_virtual)
+            else (False if newly_bound and enforce_exam_window else current.allow_virtual)
+        )
+
         _validate_contest_params(
             style=style,
             start_time=start_time,
@@ -113,18 +248,92 @@ class ContestService:
             freeze_time=freeze_time,
             penalty_minutes=penalty,
             allowed_languages=allowed_languages,
+            scoreboard_visibility=scoreboard_visibility,
+            enforce_exam_window=enforce_exam_window,
+            allow_virtual=allow_virtual,
         )
-        if is_set(dto.problems):
-            self._validate_contest_problems(current.course_id, dto.problems)
 
-        updated = self._contest_repo.update_contest(contest_id, dto)
+        problems_update = dto.problems
+        if newly_bound and not is_set(dto.problems) and snapshot is not None:
+            problem_ids = self._resolve_problem_ids_for_usage_keys(
+                current.course_id,
+                snapshot.problem_usage_keys,
+            )
+            problems_update = build_synced_problem_entries(problem_ids, current.problems)
+        if is_set(problems_update):
+            self._validate_contest_problems(current.course_id, problems_update)
+
+        resolved_dto = replace(
+            dto,
+            bound_subsection_usage_key=(
+                bound_key if is_set(dto.bound_subsection_usage_key) else UNSET
+            ),
+            enforce_exam_window=(
+                enforce_exam_window
+                if is_set(dto.enforce_exam_window) or newly_bound
+                else UNSET
+            ),
+            allow_virtual=(
+                allow_virtual
+                if is_set(dto.allow_virtual) or (newly_bound and enforce_exam_window)
+                else UNSET
+            ),
+            problems=problems_update,
+        )
+        updated = self._contest_repo.update_contest(contest_id, resolved_dto)
         if updated is None:
             raise ResourceNotFoundError(
                 "Contest not found.",
                 details={"contest_id": contest_id},
             )
+        schedule_changed = (
+            to_utc(updated.start_time) != to_utc(current.start_time)
+            or to_utc(updated.end_time) != to_utc(current.end_time)
+        )
+        if updated.bound_subsection_usage_key and (
+            schedule_changed
+            or (
+                newly_bound
+                and self._schedule_differs_from_snapshot(
+                    updated.start_time, updated.end_time, snapshot
+                )
+            )
+        ):
+            self._push_schedule_to_studio(
+                updated.bound_subsection_usage_key,
+                start=updated.start_time,
+                due=updated.end_time,
+                user_id=dto.actor_user_id,
+            )
         self._safe_invalidate_cache(updated.id)
         return updated
+
+    def sync_bound_subsection(self, contest_id: int) -> ContestDTO:
+        contest = self.get_contest(contest_id)
+        if not contest.bound_subsection_usage_key:
+            raise InvalidPayloadError(
+                "Contest is not bound to any Open edX subsection.",
+                details={"contest_id": contest_id},
+            )
+        return self._apply_studio_snapshot_to_contest(contest)
+
+    def sync_course_bound_contests(self, course_id: str) -> list[ContestDTO]:
+        if self._subsection_sync_store is None:
+            return []
+        synced: list[ContestDTO] = []
+        for contest in self._contest_repo.list_bound_for_course(course_id):
+            if not contest.is_active or not contest.bound_subsection_usage_key:
+                continue
+            try:
+                synced.append(self._apply_studio_snapshot_to_contest(contest))
+            except Exception:
+                logger.warning(
+                    "Failed syncing bound contest_id=%s from Studio subsection %s",
+                    contest.id,
+                    contest.bound_subsection_usage_key,
+                    exc_info=True,
+                )
+        return synced
 
     def start_virtual_session(
         self,
@@ -183,6 +392,20 @@ class ContestService:
     ) -> LeaderboardDTO:
         contest = self._require_course_contest(course_id, contest_id)
         current_time = now or utc_now()
+
+        if not is_staff and is_scoreboard_hidden_for_learner(
+            visibility=contest.scoreboard_visibility,
+            end_time=contest.end_time,
+            unfrozen_at=contest.unfrozen_at,
+            now=current_time,
+        ):
+            raise ScoreboardHiddenError(
+                "Scoreboard is hidden for participants.",
+                details={
+                    "contest_id": contest.id,
+                    "scoreboard_visibility": contest.scoreboard_visibility,
+                },
+            )
 
         if mode.upper() == "VIRTUAL":
             if user_id is None:
@@ -321,6 +544,161 @@ class ContestService:
         except Exception:
             logger.warning("Failed invalidating scoreboard cache contest_id=%s", contest_id)
 
+    def _ensure_subsection_not_bound(
+        self,
+        subsection_usage_key: str,
+        *,
+        exclude_contest_id: int | None,
+    ) -> None:
+        existing = self._contest_repo.get_by_bound_subsection(subsection_usage_key)
+        if existing is not None and existing.id != exclude_contest_id:
+            raise ConflictError(
+                "This subsection is already bound to another contest.",
+                details={
+                    "bound_subsection_usage_key": subsection_usage_key,
+                    "existing_contest_id": existing.id,
+                },
+            )
+
+    def _require_subsection_snapshot(
+        self,
+        course_id: str,
+        subsection_usage_key: str,
+    ) -> SubsectionSnapshotDTO | None:
+        if self._subsection_sync_store is None:
+            return None
+        snapshot = self._subsection_sync_store.get_subsection_snapshot(subsection_usage_key)
+        if snapshot is None:
+            raise ResourceNotFoundError(
+                "Open edX subsection not found.",
+                details={"bound_subsection_usage_key": subsection_usage_key},
+            )
+        if snapshot.course_id != course_id:
+            raise InvalidPayloadError(
+                "Bound subsection does not belong to this course.",
+                details={
+                    "bound_subsection_usage_key": subsection_usage_key,
+                    "course_id": course_id,
+                },
+            )
+        return snapshot
+
+    def _resolve_problem_ids_for_usage_keys(
+        self,
+        course_id: str,
+        usage_keys: tuple[str, ...],
+    ) -> list[int]:
+        ids: list[int] = []
+        for uk in usage_keys:
+            problem = self._problem_repo.get_by_usage_key(uk)
+            if problem is not None and problem.course_id == course_id:
+                ids.append(problem.id)
+        return ids
+
+    def _schedule_differs_from_snapshot(
+        self,
+        start_time: datetime,
+        end_time: datetime,
+        snapshot: SubsectionSnapshotDTO | None,
+    ) -> bool:
+        if snapshot is None:
+            return True
+        if snapshot.start is None or snapshot.due is None:
+            return True
+        return to_utc(snapshot.start) != to_utc(start_time) or to_utc(snapshot.due) != to_utc(
+            end_time
+        )
+
+    def _push_schedule_to_studio(
+        self,
+        subsection_usage_key: str,
+        *,
+        start: datetime,
+        due: datetime,
+        user_id: int | None,
+    ) -> None:
+        if self._subsection_sync_store is None:
+            return
+        try:
+            self._subsection_sync_store.update_subsection_schedule(
+                subsection_usage_key,
+                start=to_utc(start),
+                due=to_utc(due),
+                user_id=user_id,
+            )
+        except Exception:
+            logger.warning(
+                "Failed pushing contest schedule to Studio subsection %s",
+                subsection_usage_key,
+                exc_info=True,
+            )
+
+    def _apply_studio_snapshot_to_contest(self, contest: ContestDTO) -> ContestDTO:
+        if self._subsection_sync_store is None or not contest.bound_subsection_usage_key:
+            return contest
+        snapshot = self._subsection_sync_store.get_subsection_snapshot(
+            contest.bound_subsection_usage_key
+        )
+        if snapshot is None:
+            logger.warning(
+                "Bound Studio subsection %s not found during sync for contest_id=%s",
+                contest.bound_subsection_usage_key,
+                contest.id,
+            )
+            return contest
+
+        new_start = contest.start_time
+        new_end = contest.end_time
+        new_freeze = contest.freeze_time
+        schedule_update = False
+
+        if snapshot.start is not None and snapshot.due is not None:
+            snap_start = to_utc(snapshot.start)
+            snap_due = to_utc(snapshot.due)
+            if snap_due > snap_start and (
+                snap_start != to_utc(contest.start_time) or snap_due != to_utc(contest.end_time)
+            ):
+                new_start = snap_start
+                new_end = snap_due
+                schedule_update = True
+                if new_freeze is not None and not (new_start < to_utc(new_freeze) <= new_end):
+                    new_freeze = None
+        elif snapshot.due is None:
+            logger.info(
+                "Skipping schedule sync for contest_id=%s because Studio subsection due is None",
+                contest.id,
+            )
+
+        problem_ids = self._resolve_problem_ids_for_usage_keys(
+            contest.course_id,
+            snapshot.problem_usage_keys,
+        )
+        synced_entries = build_synced_problem_entries(problem_ids, contest.problems)
+        current_entries = tuple(
+            ContestProblemEntryInputDTO(
+                problem_id=p.problem_id,
+                alias=p.alias,
+                sort_order=p.sort_order,
+            )
+            for p in contest.problems
+        )
+        problems_changed = synced_entries != current_entries
+
+        if not schedule_update and not problems_changed:
+            return contest
+
+        patch = UpdateContestInputDTO(
+            start_time=new_start if schedule_update else UNSET,
+            end_time=new_end if schedule_update else UNSET,
+            freeze_time=new_freeze if schedule_update else UNSET,
+            problems=synced_entries if problems_changed else UNSET,
+        )
+        updated = self._contest_repo.update_contest(contest.id, patch)
+        if updated is None:
+            return contest
+        self._safe_invalidate_cache(updated.id)
+        return updated
+
 
 def _validate_contest_params(
     *,
@@ -330,11 +708,24 @@ def _validate_contest_params(
     freeze_time: datetime | None,
     penalty_minutes: int,
     allowed_languages: tuple[str, ...] = (),
+    scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value,
+    enforce_exam_window: bool = False,
+    allow_virtual: bool = False,
 ) -> None:
     if style not in _VALID_STYLES:
         raise InvalidPayloadError(
             "Contest style must be ICPC or IOI.",
             details={"style": style},
+        )
+    if scoreboard_visibility not in _VALID_VISIBILITIES:
+        raise InvalidPayloadError(
+            "scoreboard_visibility must be PUBLIC, AFTER_END, or STAFF_ONLY.",
+            details={"scoreboard_visibility": scoreboard_visibility},
+        )
+    if enforce_exam_window and allow_virtual:
+        raise InvalidPayloadError(
+            "Virtual contest mode cannot be enabled on an exam-enforced synchronous contest.",
+            details={"enforce_exam_window": True, "allow_virtual": True},
         )
     if end_time <= start_time:
         raise InvalidPayloadError("Contest end_time must be after start_time.")

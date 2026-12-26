@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
+from reejudge.core.interfaces.contest_context_interface import ExamWindowBlockDTO
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
     ProblemDirectoryFilterDTO,
@@ -26,6 +27,14 @@ class ContestDeadlineResolverPort(Protocol):
         contest_id: int | None = None,
         now: datetime | None = None,
     ) -> tuple[str, ...] | None: ...
+
+    def get_exam_window_block(
+        self,
+        problem_id: int,
+        *,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> ExamWindowBlockDTO | None: ...
 
 
 class ProblemConfigRepositoryPort(Protocol):

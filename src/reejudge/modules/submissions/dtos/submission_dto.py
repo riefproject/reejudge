@@ -37,6 +37,7 @@ class CustomRunInputDTO:
     source_code: str
     custom_input: str = ""
     contest_id: int | None = None
+    is_staff: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -21,7 +21,10 @@ from reejudge.modules.submissions.dtos import (
     SubmissionHistoryItemDTO,
     SubmissionRecordDTO,
 )
-from reejudge.modules.submissions.helpers import resolve_editor_state
+from reejudge.modules.submissions.helpers import (
+    raise_if_exam_window_blocked,
+    resolve_editor_state,
+)
 from reejudge.modules.submissions.interfaces import SubmissionRepositoryPort
 from reejudge.modules.submissions.repositories import SubmissionRepository
 
@@ -280,6 +283,7 @@ class SubmissionQueryService:
         *,
         user_id: int,
         contest_id: int | None = None,
+        is_staff: bool = False,
     ) -> EditorStateDTO:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
@@ -287,6 +291,14 @@ class SubmissionQueryService:
                 "Problem configuration not found.",
                 details={"problem_id": problem_id},
             )
+        now = utc_now()
+        if not is_staff:
+            get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
+            if callable(get_block):
+                raise_if_exam_window_blocked(
+                    get_block(problem.id, contest_id=contest_id, now=now),
+                    allow_after_end=True,
+                )
         effective_languages = problem.allowed_languages
         get_langs = getattr(
             self._contest_deadline_resolver,
@@ -298,7 +310,7 @@ class SubmissionQueryService:
                 problem.id,
                 user_id=user_id,
                 contest_id=contest_id,
-                now=utc_now(),
+                now=now,
             )
             if override:
                 effective_languages = tuple(override)

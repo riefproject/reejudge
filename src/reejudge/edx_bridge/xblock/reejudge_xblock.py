@@ -24,7 +24,9 @@ from reejudge.core.errors.exceptions import (
     ReejudgeError,
 )
 from reejudge.edx_bridge.problem_directory_store import OpenEdxProblemDirectoryStore
+from reejudge.edx_bridge.subsection_sync_store import OpenEdxSubsectionSyncStore
 from reejudge.edx_bridge.xblock.fields import SafeScoreField
+from reejudge.modules.contests.repositories.contest_repository import ContestRepository
 from reejudge.modules.problems.services.problem_config_service import ProblemConfigService
 from reejudge.modules.submissions.dtos.submission_dto import SubmitCodeInputDTO
 from reejudge.modules.submissions.services.submission_service import SubmissionService
@@ -145,6 +147,7 @@ class ReejudgeXBlock(
         problem_id = self._resolve_or_register_problem_id(usage_key, course_id)
         lms_oj_base = self._resolve_lms_oj_base()
         update_fields_url = self.runtime.handler_url(self, "update_studio_fields")
+        subsection_context = self._resolve_subsection_context(usage_key)
 
         template = _load_package_text("templates/studio_shell.html")
         body = template.format(
@@ -175,9 +178,34 @@ class ReejudgeXBlock(
                 "problem_slug": str(self.problem_slug),
                 "weight": float(self.weight),
                 "update_fields_url": update_fields_url,
+                "subsection_context": subsection_context,
             },
         )
         return fragment
+
+    def _resolve_subsection_context(self, usage_key: str) -> dict[str, Any] | None:
+        if not usage_key:
+            return None
+        try:
+            snap = OpenEdxSubsectionSyncStore().get_subsection_for_problem(usage_key)
+            if snap is None:
+                return None
+            bound = ContestRepository().get_by_bound_subsection(snap.usage_key)
+            return {
+                "subsection_usage_key": snap.usage_key,
+                "subsection_title": snap.display_name,
+                "chapter_title": snap.chapter_title,
+                "format": snap.format,
+                "graded": snap.graded,
+                "is_exam_like": snap.is_exam_like,
+                "exam_signals": list(snap.exam_signals),
+                "start": snap.start.isoformat() if snap.start is not None else None,
+                "due": snap.due.isoformat() if snap.due is not None else None,
+                "bound_contest_id": bound.id if bound is not None else None,
+                "bound_contest_title": bound.title if bound is not None else None,
+            }
+        except Exception:
+            return None
 
     def public_view(self, context: dict[str, Any] | None = None) -> Fragment:
         del context

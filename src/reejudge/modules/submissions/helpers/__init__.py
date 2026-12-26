@@ -14,6 +14,7 @@ from reejudge.modules.submissions.helpers.sample_extract_helper import extract_s
 from reejudge.modules.submissions.helpers.submission_validation_helper import (
     compute_source_sha256,
     determine_submit_priority,
+    raise_if_exam_window_blocked,
     validate_allowed_language,
     validate_custom_input,
     validate_source_code,
@@ -28,6 +29,7 @@ __all__ = [
     "extract_sample_testcases",
     "normalize_output_only_json_payload",
     "parse_output_only_zip_payload",
+    "raise_if_exam_window_blocked",
     "resolve_editor_state",
     "validate_allowed_language",
     "validate_custom_input",

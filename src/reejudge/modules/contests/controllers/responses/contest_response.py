@@ -29,6 +29,9 @@ class ContestResponseSerializer(serializers.Serializer):
         required=False,
         default=list,
     )
+    bound_subsection_usage_key = serializers.CharField(allow_null=True, required=False)
+    enforce_exam_window = serializers.BooleanField(default=False)
+    scoreboard_visibility = serializers.CharField(default="PUBLIC")
     is_active = serializers.BooleanField()
     created_at = serializers.DateTimeField()
     problems = ContestProblemItemResponseSerializer(many=True)
@@ -83,3 +86,28 @@ class ContestVirtualSessionResponseSerializer(serializers.Serializer):
     started_at = serializers.DateTimeField()
     ends_at = serializers.DateTimeField()
     created_at = serializers.DateTimeField()
+
+
+class CourseSubsectionSummaryResponseSerializer(serializers.Serializer):
+    usage_key = serializers.CharField()
+    course_id = serializers.CharField()
+    chapter_title = serializers.CharField(allow_blank=True)
+    display_name = serializers.CharField(allow_blank=True)
+    format = serializers.CharField(allow_blank=True)
+    graded = serializers.BooleanField()
+    start = serializers.DateTimeField(allow_null=True)
+    due = serializers.DateTimeField(allow_null=True)
+    is_time_limited = serializers.BooleanField()
+    default_time_limit_minutes = serializers.IntegerField(allow_null=True)
+    is_proctored_exam = serializers.BooleanField()
+    is_practice_exam = serializers.BooleanField()
+    hide_after_due = serializers.BooleanField()
+    is_exam_like = serializers.BooleanField()
+    exam_signals = serializers.ListField(child=serializers.CharField())
+    problem_ids = serializers.ListField(child=serializers.IntegerField())
+    bound_contest_id = serializers.IntegerField(allow_null=True)
+    bound_contest_title = serializers.CharField(allow_null=True)
+
+
+class CourseSubsectionListResponseSerializer(serializers.Serializer):
+    results = CourseSubsectionSummaryResponseSerializer(many=True)

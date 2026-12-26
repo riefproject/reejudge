@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from reejudge.core.helpers.time_helper import utc_now
+from reejudge.core.interfaces.contest_context_interface import ExamWindowBlockDTO
 from reejudge.core.types import is_set
 from reejudge.modules.contests.dtos.contest_dto import (
     ContestDTO,
@@ -50,6 +51,9 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
         wrong_submission_penalty_minutes=contest.wrong_submission_penalty_minutes,
         allow_virtual=contest.allow_virtual,
         allowed_languages=tuple(contest.allowed_languages or ()),
+        bound_subsection_usage_key=contest.bound_subsection_usage_key,
+        enforce_exam_window=contest.enforce_exam_window,
+        scoreboard_visibility=contest.scoreboard_visibility,
         is_active=contest.is_active,
         created_at=contest.created_at,
         problems=problems,
@@ -60,6 +64,24 @@ class ContestRepository:
     def get_by_id(self, contest_id: int) -> ContestDTO | None:
         contest = Contest.objects.with_problems().filter(id=contest_id).first()
         return _to_contest_dto(contest) if contest is not None else None
+
+    def get_by_bound_subsection(self, subsection_usage_key: str) -> ContestDTO | None:
+        contest = (
+            Contest.objects.with_problems()
+            .filter(bound_subsection_usage_key=subsection_usage_key)
+            .first()
+        )
+        return _to_contest_dto(contest) if contest is not None else None
+
+    def list_bound_for_course(self, course_id: str) -> list[ContestDTO]:
+        qs = (
+            Contest.objects.for_course(course_id)
+            .with_problems()
+            .filter(bound_subsection_usage_key__isnull=False)
+            .exclude(bound_subsection_usage_key="")
+            .order_by("id")
+        )
+        return [_to_contest_dto(item) for item in qs]
 
     def list_for_course(self, course_id: str) -> list[ContestDTO]:
         qs = Contest.objects.for_course(course_id).with_problems().order_by("-start_time", "-id")
@@ -77,6 +99,9 @@ class ContestRepository:
                 wrong_submission_penalty_minutes=dto.wrong_submission_penalty_minutes,
                 allow_virtual=dto.allow_virtual,
                 allowed_languages=list(dto.allowed_languages),
+                bound_subsection_usage_key=dto.bound_subsection_usage_key or None,
+                enforce_exam_window=bool(dto.enforce_exam_window),
+                scoreboard_visibility=dto.scoreboard_visibility,
                 is_active=dto.is_active,
             )
             _replace_problem_links(contest.id, dto.problems)
@@ -99,12 +124,17 @@ class ContestRepository:
                 "wrong_submission_penalty_minutes",
                 "allow_virtual",
                 "allowed_languages",
+                "bound_subsection_usage_key",
+                "enforce_exam_window",
+                "scoreboard_visibility",
                 "is_active",
             ):
                 val = getattr(dto, field_name)
                 if is_set(val):
                     if field_name == "allowed_languages" and isinstance(val, tuple):
                         val = list(val)
+                    if field_name == "bound_subsection_usage_key" and not val:
+                        val = None
                     setattr(contest, field_name, val)
                     changed_fields.append(field_name)
 
@@ -265,6 +295,61 @@ class ContestDeadlineResolver:
                 for entry in virtual_entries:
                     if entry.contest.allowed_languages:
                         return tuple(entry.contest.allowed_languages)
+        return None
+
+    def get_exam_window_block(
+        self,
+        problem_id: int,
+        *,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> ExamWindowBlockDTO | None:
+        current_time = now or utc_now()
+        qs = (
+            ContestProblem.objects.for_problem(problem_id)
+            .filter(contest__is_active=True, contest__enforce_exam_window=True)
+            .select_related("contest")
+            .order_by("contest__start_time", "contest_id")
+        )
+        if contest_id is not None:
+            qs = qs.filter(contest_id=contest_id)
+
+        entries = list(qs)
+        if not entries:
+            return None
+
+        # If any enforced exam contest containing this problem is currently open, allow access.
+        for entry in entries:
+            contest = entry.contest
+            if contest.start_time <= current_time <= contest.end_time:
+                return None
+
+        # Prefer upcoming NOT_STARTED lock over ENDED lock if multiple exist.
+        upcoming = [e.contest for e in entries if current_time < e.contest.start_time]
+        if upcoming:
+            target = upcoming[0]
+            return ExamWindowBlockDTO(
+                reason="NOT_STARTED",
+                contest_id=target.id,
+                contest_title=target.title,
+                start_time=target.start_time,
+                end_time=target.end_time,
+            )
+
+        ended = sorted(
+            (e.contest for e in entries if current_time > e.contest.end_time),
+            key=lambda c: c.end_time,
+            reverse=True,
+        )
+        if ended:
+            target = ended[0]
+            return ExamWindowBlockDTO(
+                reason="ENDED",
+                contest_id=target.id,
+                contest_title=target.title,
+                start_time=target.start_time,
+                end_time=target.end_time,
+            )
         return None
 
     def list_contest_ids_for_problem(self, problem_id: int) -> list[int]:

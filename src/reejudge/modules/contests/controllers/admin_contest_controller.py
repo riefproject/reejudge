@@ -18,6 +18,7 @@ from reejudge.modules.contests.controllers.requests import (
 )
 from reejudge.modules.contests.controllers.responses import (
     ContestResponseSerializer,
+    CourseSubsectionListResponseSerializer,
     LeaderboardResponseSerializer,
 )
 from reejudge.modules.contests.controllers.samples import CREATE_CONTEST_REQUEST_EXAMPLE
@@ -53,7 +54,10 @@ class AdminCourseContestCreateController(BaseAdminContestController[ContestServi
     def post(self, request: Request, course_id: str) -> Response:
         serializer = CreateContestRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        contest = self._service.create_contest(serializer.to_input_dto(course_id=course_id))
+        actor_id = int(request.user.id) if getattr(request.user, "id", None) is not None else None
+        contest = self._service.create_contest(
+            serializer.to_input_dto(course_id=course_id, actor_user_id=actor_id)
+        )
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_201_CREATED)
 
 
@@ -94,7 +98,11 @@ class AdminContestDetailController(BaseAdminContestController[ContestService]):
     def patch(self, request: Request, contest_id: int) -> Response:
         serializer = UpdateContestRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        contest = self._service.update_contest(contest_id, serializer.to_input_dto())
+        actor_id = int(request.user.id) if getattr(request.user, "id", None) is not None else None
+        contest = self._service.update_contest(
+            contest_id,
+            serializer.to_input_dto(actor_user_id=actor_id),
+        )
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
 
 
@@ -167,3 +175,54 @@ class AdminContestLeaderboardExportController(BaseAdminContestController[Contest
             f'attachment; filename="contest-{contest_id}-leaderboard.{fmt}"'
         )
         return resp
+
+
+class AdminCourseSubsectionsController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="List course subsections containing Online Judge problems",
+        description=(
+            "Returns Open edX Subsections (sequentials) that contain at least one Reejudge "
+            "problem block, together with exam detection signals, schedule dates, and any "
+            "existing contest binding."
+        ),
+        responses={
+            200: CourseSubsectionListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, course_id: str) -> Response:
+        del request
+        items = self._service.list_course_subsections(course_id)
+        return Response(
+            CourseSubsectionListResponseSerializer({"results": items}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminContestSyncSubsectionController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Resync a bound contest from its Open edX subsection",
+        description=(
+            "Pulls the latest schedule (when both start and due are set) and Reejudge problem "
+            "list from the bound Open edX Subsection into the contest."
+        ),
+        request=None,
+        responses={
+            200: ContestResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, contest_id: int) -> Response:
+        del request
+        contest = self._service.sync_bound_subsection(contest_id)
+        return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from reejudge.core.enums import ScoringStyle
+from reejudge.core.enums import ScoreboardVisibility, ScoringStyle
 from reejudge.core.types import UNSET
 from reejudge.modules.contests.dtos import (
     ContestProblemEntryInputDTO,
@@ -23,8 +23,8 @@ class CreateContestRequestSerializer(serializers.Serializer):
         choices=[ScoringStyle.ICPC.value, ScoringStyle.IOI.value],
         default=ScoringStyle.ICPC.value,
     )
-    start_time = serializers.DateTimeField()
-    end_time = serializers.DateTimeField()
+    start_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
+    end_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
     freeze_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
     wrong_submission_penalty_minutes = serializers.IntegerField(min_value=0, default=20)
     allow_virtual = serializers.BooleanField(default=False)
@@ -38,15 +38,47 @@ class CreateContestRequestSerializer(serializers.Serializer):
             "Empty list or null inherits per-problem allowed_languages."
         ),
     )
+    bound_subsection_usage_key = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+        help_text=(
+            "Optional Open edX Sequential (Subsection) usage key to bind this contest "
+            "with 2-way schedule and problem synchronization."
+        ),
+    )
+    enforce_exam_window = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=(
+            "When true, blocks non-staff access before start_time and submissions after end_time. "
+            "Defaults to true when bound_subsection_usage_key is set, false otherwise."
+        ),
+    )
+    scoreboard_visibility = serializers.ChoiceField(
+        choices=[v.value for v in ScoreboardVisibility],
+        required=False,
+        default=ScoreboardVisibility.PUBLIC.value,
+    )
     is_active = serializers.BooleanField(default=True)
     problems = ContestProblemEntryRequestSerializer(many=True, required=False, default=list)
 
-    def to_input_dto(self, *, course_id: str) -> CreateContestInputDTO:
+    def to_input_dto(
+        self,
+        *,
+        course_id: str,
+        actor_user_id: int | None = None,
+    ) -> CreateContestInputDTO:
         data = self.validated_data
         raw_langs = data.get("allowed_languages") or []
         allowed_languages = tuple(
             dict.fromkeys(str(lang).strip().upper() for lang in raw_langs if str(lang).strip())
         )
+        raw_sub = data.get("bound_subsection_usage_key")
+        bound_subsection = str(raw_sub).strip() if raw_sub else None
         problems = tuple(
             ContestProblemEntryInputDTO(
                 problem_id=int(item["problem_id"]),
@@ -59,14 +91,20 @@ class CreateContestRequestSerializer(serializers.Serializer):
             course_id=course_id,
             title=str(data["title"]),
             style=str(data["style"]),
-            start_time=data["start_time"],
-            end_time=data["end_time"],
+            start_time=data.get("start_time"),
+            end_time=data.get("end_time"),
             freeze_time=data.get("freeze_time"),
             wrong_submission_penalty_minutes=int(data.get("wrong_submission_penalty_minutes", 20)),
             allow_virtual=bool(data.get("allow_virtual", False)),
             allowed_languages=allowed_languages,
+            bound_subsection_usage_key=bound_subsection,
+            enforce_exam_window=data.get("enforce_exam_window"),
+            scoreboard_visibility=str(
+                data.get("scoreboard_visibility", ScoreboardVisibility.PUBLIC.value)
+            ),
             is_active=bool(data.get("is_active", True)),
             problems=problems,
+            actor_user_id=actor_user_id,
         )
 
 
@@ -90,10 +128,21 @@ class UpdateContestRequestSerializer(serializers.Serializer):
             "Pass [] or null to clear override and inherit per-problem languages."
         ),
     )
+    bound_subsection_usage_key = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+    )
+    enforce_exam_window = serializers.BooleanField(required=False)
+    scoreboard_visibility = serializers.ChoiceField(
+        choices=[v.value for v in ScoreboardVisibility],
+        required=False,
+    )
     is_active = serializers.BooleanField(required=False)
     problems = ContestProblemEntryRequestSerializer(many=True, required=False)
 
-    def to_input_dto(self) -> UpdateContestInputDTO:
+    def to_input_dto(self, *, actor_user_id: int | None = None) -> UpdateContestInputDTO:
         data = self.validated_data
         allowed_langs_val: object = UNSET
         if "allowed_languages" in data:
@@ -101,6 +150,10 @@ class UpdateContestRequestSerializer(serializers.Serializer):
             allowed_langs_val = tuple(
                 dict.fromkeys(str(lang).strip().upper() for lang in raw_langs if str(lang).strip())
             )
+        bound_sub_val: object = UNSET
+        if "bound_subsection_usage_key" in data:
+            raw_sub = data["bound_subsection_usage_key"]
+            bound_sub_val = str(raw_sub).strip() if raw_sub else None
         problems_val: object = UNSET
         if "problems" in data:
             problems_val = tuple(
@@ -120,6 +173,10 @@ class UpdateContestRequestSerializer(serializers.Serializer):
             wrong_submission_penalty_minutes=data.get("wrong_submission_penalty_minutes", UNSET),
             allow_virtual=data.get("allow_virtual", UNSET),
             allowed_languages=allowed_langs_val,  # type: ignore[arg-type]
+            bound_subsection_usage_key=bound_sub_val,  # type: ignore[arg-type]
+            enforce_exam_window=data.get("enforce_exam_window", UNSET),
+            scoreboard_visibility=data.get("scoreboard_visibility", UNSET),
             is_active=data.get("is_active", UNSET),
             problems=problems_val,  # type: ignore[arg-type]
+            actor_user_id=actor_user_id,
         )

@@ -59,6 +59,24 @@ class PermissionDeniedError(ReejudgeError):
     default_message = "You do not have permission to perform this action."
 
 
+class ContestNotStartedError(ReejudgeError):
+    code = "CONTEST_NOT_STARTED"
+    http_status = 403
+    default_message = "This exam contest has not started yet."
+
+
+class ContestEndedError(ReejudgeError):
+    code = "CONTEST_ENDED"
+    http_status = 403
+    default_message = "This exam contest has already ended."
+
+
+class ScoreboardHiddenError(ReejudgeError):
+    code = "SCOREBOARD_HIDDEN"
+    http_status = 403
+    default_message = "The scoreboard is currently hidden for participants."
+
+
 class MaxAttemptsExceededError(ReejudgeError):
     code = "MAX_ATTEMPTS_EXCEEDED"
     http_status = 403

@@ -237,6 +237,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
 
 class ProblemCustomRunsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -269,6 +270,8 @@ class ProblemCustomRunsController(ReejudgeAPIView):
         serializer = CustomRunRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        course_id = self._service.resolve_course_id(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
         output = self._service.run_custom(
             CustomRunInputDTO(
                 problem_id=problem_id,
@@ -277,6 +280,7 @@ class ProblemCustomRunsController(ReejudgeAPIView):
                 source_code=serializer.validated_data["source_code"],
                 custom_input=serializer.validated_data["custom_input"],
                 contest_id=serializer.validated_data.get("contest_id"),
+                is_staff=is_staff,
             )
         )
         return Response(CustomRunResponseSerializer(output).data, status=status.HTTP_202_ACCEPTED)
@@ -284,6 +288,7 @@ class ProblemCustomRunsController(ReejudgeAPIView):
 
 class ProblemSamplesController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -305,7 +310,9 @@ class ProblemSamplesController(ReejudgeAPIView):
         },
     )
     def get(self, request: Request, problem_id: int) -> Response:
-        samples = self._service.get_sample_testcases(problem_id)
+        course_id = self._service.resolve_course_id(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        samples = self._service.get_sample_testcases(problem_id, is_staff=is_staff)
         return Response(
             SampleTestcaseListResponseSerializer({"results": samples}).data,
             status=status.HTTP_200_OK,
@@ -554,6 +561,7 @@ class CourseMySubmissionsController(ReejudgeAPIView):
 
 class ProblemEditorStateController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(
         self,
@@ -592,16 +600,20 @@ class ProblemEditorStateController(ReejudgeAPIView):
     def get(self, request: Request, problem_id: int) -> Response:
         query = EditorStateQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
+        course_id = self._query_service.resolve_course_id_for_problem(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
         dto = self._query_service.get_editor_state(
             problem_id,
             user_id=int(request.user.id or 0),
             contest_id=query.validated_data.get("contest_id"),
+            is_staff=is_staff,
         )
         return Response(EditorStateResponseSerializer(dto).data, status=status.HTTP_200_OK)
 
 
 class ProblemOutputOnlyInputsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -628,8 +640,9 @@ class ProblemOutputOnlyInputsController(ReejudgeAPIView):
         },
     )
     def get(self, request: Request, problem_id: int) -> HttpResponse:
-        del request
-        zip_bytes = self._service.get_output_only_inputs_zip(problem_id)
+        course_id = self._service.resolve_course_id(problem_id)
+        is_staff = _is_actor_staff(request, course_id, self.access_port)
+        zip_bytes = self._service.get_output_only_inputs_zip(problem_id, is_staff=is_staff)
         response = HttpResponse(zip_bytes, content_type="application/zip")
         response["Content-Disposition"] = f'attachment; filename="problem-{problem_id}-inputs.zip"'
         return response

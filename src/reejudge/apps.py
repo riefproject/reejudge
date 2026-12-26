@@ -44,6 +44,11 @@ class ReejudgeConfig(AppConfig):
 
     def ready(self) -> None:
         from reejudge.core.contest_registry import register_contest_context_resolver
+        from reejudge.edx_bridge.subsection_sync_signals import connect_subsection_sync_signals
+        from reejudge.edx_bridge.subsection_sync_store import OpenEdxSubsectionSyncStore
+        from reejudge.modules.contests.interfaces import register_subsection_sync_store
         from reejudge.modules.contests.repositories import ContestDeadlineResolver
 
         register_contest_context_resolver(ContestDeadlineResolver())
+        register_subsection_sync_store(OpenEdxSubsectionSyncStore())
+        connect_subsection_sync_signals()

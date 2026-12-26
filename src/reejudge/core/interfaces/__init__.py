@@ -5,13 +5,17 @@ from reejudge.core.interfaces.access_interface import (
     OpenEdxOrDjangoAccessAdapter,
 )
 from reejudge.core.interfaces.broker_interface import JobBrokerPort
-from reejudge.core.interfaces.contest_context_interface import ContestContextResolverPort
+from reejudge.core.interfaces.contest_context_interface import (
+    ContestContextResolverPort,
+    ExamWindowBlockDTO,
+)
 from reejudge.core.interfaces.storage_interface import BundleStoragePort
 
 __all__ = [
     "BundleStoragePort",
     "ContestContextResolverPort",
     "CourseAccessPort",
+    "ExamWindowBlockDTO",
     "JobBrokerPort",
     "OpenEdxOrDjangoAccessAdapter",
 ]

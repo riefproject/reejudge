@@ -118,6 +118,12 @@ class ScoreboardView(StrEnum):
     FROZEN = "FROZEN"
 
 
+class ScoreboardVisibility(StrEnum):
+    PUBLIC = "PUBLIC"
+    AFTER_END = "AFTER_END"
+    STAFF_ONLY = "STAFF_ONLY"
+
+
 class StatementFormat(StrEnum):
     MARKDOWN = "MARKDOWN"
     HTML = "HTML"

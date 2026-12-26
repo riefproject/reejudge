@@ -9,10 +9,13 @@ from reejudge.core.constants import (
 )
 from reejudge.core.enums import JobPriority, LanguageCode, ProblemMode
 from reejudge.core.errors.exceptions import (
+    ContestEndedError,
+    ContestNotStartedError,
     InvalidLanguageError,
     InvalidPayloadError,
     PayloadTooLargeError,
 )
+from reejudge.core.interfaces.contest_context_interface import ExamWindowBlockDTO
 
 _SUPPORTED_LANGUAGES = frozenset(lang.value for lang in LanguageCode)
 _HIGH_PRIORITY_MODES = frozenset({ProblemMode.EXAM.value, ProblemMode.CONTEST.value})
@@ -78,3 +81,28 @@ def determine_submit_priority(
 
 def compute_source_sha256(source_code: str) -> str:
     return hashlib.sha256(source_code.encode("utf-8")).hexdigest()
+
+
+def raise_if_exam_window_blocked(
+    block: ExamWindowBlockDTO | None,
+    *,
+    allow_after_end: bool = False,
+) -> None:
+    if block is None:
+        return
+    details: dict[str, object] = {
+        "contest_id": block.contest_id,
+        "contest_title": block.contest_title,
+        "start_time": block.start_time.isoformat(),
+        "end_time": block.end_time.isoformat(),
+    }
+    if block.reason == "NOT_STARTED":
+        raise ContestNotStartedError(
+            "This exam contest has not started yet.",
+            details=details,
+        )
+    if block.reason == "ENDED" and not allow_after_end:
+        raise ContestEndedError(
+            "This exam contest has already ended.",
+            details=details,
+        )
