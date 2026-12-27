@@ -22,8 +22,13 @@ from reejudge.modules.submissions.dtos import (
     SubmissionRecordDTO,
 )
 from reejudge.modules.submissions.helpers import (
+    check_submission_exam_lock,
+    raise_if_exam_bank_locked,
+    raise_if_exam_session_conflicts,
     raise_if_exam_window_blocked,
+    raise_if_submission_exam_locked,
     resolve_editor_state,
+    resolve_exam_editor_since,
 )
 from reejudge.modules.submissions.interfaces import SubmissionRepositoryPort
 from reejudge.modules.submissions.repositories import SubmissionRepository
@@ -101,6 +106,32 @@ class SubmissionQueryService:
                 "Problem configuration not found.",
                 details={"problem_id": problem_id},
             )
+        now = utc_now()
+        locks = ()
+        session = None
+        if not is_staff:
+            get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
+            if callable(get_block):
+                raise_if_exam_window_blocked(
+                    get_block(problem.id, user_id=user_id, now=now),
+                    allow_after_end=True,
+                )
+            get_session = getattr(self._contest_deadline_resolver, "get_active_exam_session", None)
+            if callable(get_session):
+                session = get_session(user_id, now=now)
+                raise_if_exam_session_conflicts(session, problem_id=problem.id)
+            list_locks = getattr(
+                self._contest_deadline_resolver,
+                "list_active_exam_bank_locks",
+                None,
+            )
+            if callable(list_locks):
+                locks = tuple(list_locks(now=now))
+                raise_if_exam_bank_locked(
+                    problem_id=problem.id,
+                    bank_problem_id=problem.bank_problem_id,
+                    locks=locks,
+                )
         contest_end = (
             self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
             if self._contest_deadline_resolver is not None
@@ -113,7 +144,7 @@ class SubmissionQueryService:
         mask = should_mask_correctness(
             show_correctness=problem.show_correctness,
             due_date=effective_deadline,
-            now=utc_now(),
+            now=now,
             is_staff=is_staff,
         )
         records = self._submission_repo.list_for_problem_user(
@@ -123,6 +154,19 @@ class SubmissionQueryService:
             offset=offset,
             order_by=order_by,
         )
+        if not is_staff and (locks or session is not None):
+            records = [
+                item
+                for item in records
+                if check_submission_exam_lock(
+                    problem_id=item.problem_id,
+                    bank_problem_id=item.bank_problem_id or problem.bank_problem_id,
+                    submitted_at=item.submitted_at,
+                    locks=locks,
+                    session=session,
+                )
+                is None
+            ]
         return [_to_history_item(item, should_mask=mask) for item in records]
 
     def list_course_submissions_for_user(
@@ -145,7 +189,21 @@ class SubmissionQueryService:
             order_by=order_by,
         )
         now = utc_now()
+        locks = ()
+        session = None
+        if not is_staff and self._contest_deadline_resolver is not None:
+            get_session = getattr(self._contest_deadline_resolver, "get_active_exam_session", None)
+            if callable(get_session):
+                session = get_session(user_id, now=now)
+            list_locks = getattr(
+                self._contest_deadline_resolver,
+                "list_active_exam_bank_locks",
+                None,
+            )
+            if callable(list_locks):
+                locks = tuple(list_locks(now=now))
         problem_mask_cache: dict[int, bool] = {}
+        problem_bank_cache: dict[int, int | None] = {}
         items: list[SubmissionHistoryItemDTO] = []
         for record in records:
             mask = problem_mask_cache.get(record.problem_id)
@@ -153,7 +211,9 @@ class SubmissionQueryService:
                 problem = self._problem_repo.get_by_id(record.problem_id)
                 if problem is None:
                     mask = False
+                    problem_bank_cache[record.problem_id] = record.bank_problem_id
                 else:
+                    problem_bank_cache[record.problem_id] = problem.bank_problem_id
                     contest_end = (
                         self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
                         if self._contest_deadline_resolver is not None
@@ -170,6 +230,19 @@ class SubmissionQueryService:
                         is_staff=is_staff,
                     )
                 problem_mask_cache[record.problem_id] = mask
+            if not is_staff and (locks or session is not None):
+                bank_id = record.bank_problem_id or problem_bank_cache.get(record.problem_id)
+                if (
+                    check_submission_exam_lock(
+                        problem_id=record.problem_id,
+                        bank_problem_id=bank_id,
+                        submitted_at=record.submitted_at,
+                        locks=locks,
+                        session=session,
+                    )
+                    is not None
+                ):
+                    continue
             items.append(_to_history_item(record, should_mask=mask))
         return items
 
@@ -232,6 +305,23 @@ class SubmissionQueryService:
                 "Problem configuration not found.",
                 details={"problem_id": record.problem_id},
             )
+        now = utc_now()
+        if not is_staff and self._contest_deadline_resolver is not None:
+            get_session = getattr(self._contest_deadline_resolver, "get_active_exam_session", None)
+            session = get_session(actor_user_id, now=now) if callable(get_session) else None
+            list_locks = getattr(
+                self._contest_deadline_resolver,
+                "list_active_exam_bank_locks",
+                None,
+            )
+            locks = tuple(list_locks(now=now)) if callable(list_locks) else ()
+            raise_if_submission_exam_locked(
+                problem_id=record.problem_id,
+                bank_problem_id=record.bank_problem_id or problem.bank_problem_id,
+                submitted_at=record.submitted_at,
+                locks=locks,
+                session=session,
+            )
         contest_end = (
             self._contest_deadline_resolver.get_active_contest_end_time(problem.id)
             if self._contest_deadline_resolver is not None
@@ -244,7 +334,7 @@ class SubmissionQueryService:
         mask = should_mask_correctness(
             show_correctness=problem.show_correctness,
             due_date=effective_deadline,
-            now=utc_now(),
+            now=now,
             is_staff=is_staff,
         )
         dto = _to_history_item(record, should_mask=mask)
@@ -292,13 +382,41 @@ class SubmissionQueryService:
                 details={"problem_id": problem_id},
             )
         now = utc_now()
-        if not is_staff:
+        editor_since = None
+        if not is_staff and self._contest_deadline_resolver is not None:
             get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
             if callable(get_block):
                 raise_if_exam_window_blocked(
-                    get_block(problem.id, contest_id=contest_id, now=now),
+                    get_block(problem.id, contest_id=contest_id, user_id=user_id, now=now),
                     allow_after_end=True,
                 )
+            activate = getattr(
+                self._contest_deadline_resolver,
+                "activate_or_get_exam_session",
+                None,
+            )
+            session = (
+                activate(user_id, problem.id, contest_id=contest_id, now=now)
+                if callable(activate)
+                else None
+            )
+            raise_if_exam_session_conflicts(session, problem_id=problem.id)
+            list_locks = getattr(
+                self._contest_deadline_resolver,
+                "list_active_exam_bank_locks",
+                None,
+            )
+            locks = tuple(list_locks(now=now)) if callable(list_locks) else ()
+            raise_if_exam_bank_locked(
+                problem_id=problem.id,
+                bank_problem_id=problem.bank_problem_id,
+                locks=locks,
+            )
+            editor_since = resolve_exam_editor_since(
+                problem_id=problem.id,
+                locks=locks,
+                session=session,
+            )
         effective_languages = problem.allowed_languages
         get_langs = getattr(
             self._contest_deadline_resolver,
@@ -315,11 +433,19 @@ class SubmissionQueryService:
             if override:
                 effective_languages = tuple(override)
 
-        latest_by_lang = self._submission_repo.find_latest_with_source_per_language(
-            problem_id,
-            user_id,
-            effective_languages,
-        )
+        if editor_since is not None:
+            latest_by_lang = self._submission_repo.find_latest_with_source_per_language(
+                problem_id,
+                user_id,
+                effective_languages,
+                since=editor_since,
+            )
+        else:
+            latest_by_lang = self._submission_repo.find_latest_with_source_per_language(
+                problem_id,
+                user_id,
+                effective_languages,
+            )
         return resolve_editor_state(
             problem_id=problem.id,
             allowed_languages=effective_languages,

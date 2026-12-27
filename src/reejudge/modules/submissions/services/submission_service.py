@@ -41,6 +41,8 @@ from reejudge.modules.submissions.helpers import (
     build_submit_job_message,
     compute_source_sha256,
     determine_submit_priority,
+    raise_if_exam_bank_locked,
+    raise_if_exam_session_conflicts,
     raise_if_exam_window_blocked,
     validate_allowed_language,
     validate_source_code,
@@ -102,12 +104,13 @@ class SubmissionService:
 
         submitted_at = utc_now()
         if not dto.is_staff:
-            get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
-            if callable(get_block):
-                raise_if_exam_window_blocked(
-                    get_block(problem.id, contest_id=dto.contest_id, now=submitted_at),
-                    allow_after_end=False,
-                )
+            self._enforce_exam_guards(
+                problem_id=problem.id,
+                bank_problem_id=problem.bank_problem_id,
+                user_id=dto.user_id,
+                contest_id=dto.contest_id,
+                now=submitted_at,
+            )
         if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
             effective_languages = self._resolve_effective_languages(
                 problem.id,
@@ -268,6 +271,36 @@ class SubmissionService:
             if override:
                 return tuple(override)
         return problem_languages
+
+    def _enforce_exam_guards(
+        self,
+        *,
+        problem_id: int,
+        bank_problem_id: int | None,
+        user_id: int,
+        contest_id: int | None,
+        now: object,
+    ) -> None:
+        resolver = self._contest_deadline_resolver
+        if resolver is None:
+            return
+        get_block = getattr(resolver, "get_exam_window_block", None)
+        if callable(get_block):
+            raise_if_exam_window_blocked(
+                get_block(problem_id, contest_id=contest_id, user_id=user_id, now=now),
+                allow_after_end=False,
+            )
+        activate = getattr(resolver, "activate_or_get_exam_session", None)
+        if callable(activate):
+            session = activate(user_id, problem_id, contest_id=contest_id, now=now)
+            raise_if_exam_session_conflicts(session, problem_id=problem_id)
+        list_locks = getattr(resolver, "list_active_exam_bank_locks", None)
+        if callable(list_locks):
+            raise_if_exam_bank_locked(
+                problem_id=problem_id,
+                bank_problem_id=bank_problem_id,
+                locks=list_locks(now=now),
+            )
 
     def _safe_release_slot(self, user_id: int, job_id: str) -> None:
         try:

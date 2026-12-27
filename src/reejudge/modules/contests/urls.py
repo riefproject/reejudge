@@ -3,16 +3,19 @@ from __future__ import annotations
 from django.urls import path
 
 from reejudge.modules.contests.controllers import (
+    ActiveExamSessionController,
     AdminContestAnnouncementController,
     AdminContestClarificationAnswerController,
     AdminContestClarificationsController,
     AdminContestDetailController,
+    AdminContestExamSessionReleaseController,
     AdminContestLeaderboardExportController,
     AdminContestSyncSubsectionController,
     AdminContestUnfreezeController,
     AdminCourseContestCreateController,
     AdminCourseSubsectionsController,
     ContestClarificationsController,
+    ContestExamSessionFinishController,
     ContestLeaderboardController,
     ContestVirtualMeController,
     ContestVirtualStartController,
@@ -39,6 +42,16 @@ urlpatterns = [
         "admin/contests/<int:contest_id>/sync-subsection/",
         AdminContestSyncSubsectionController.as_view(),
         name="reejudge-admin-contest-sync-subsection",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/exam-sessions/<int:user_id>/release/",
+        AdminContestExamSessionReleaseController.as_view(),
+        name="reejudge-admin-contest-exam-session-release",
+    ),
+    path(
+        "exam-sessions/active/",
+        ActiveExamSessionController.as_view(),
+        name="reejudge-active-exam-session",
     ),
     path(
         "admin/contests/<int:contest_id>/unfreeze/",
@@ -69,6 +82,11 @@ urlpatterns = [
         "courses/<str:course_id>/contests/<int:contest_id>/virtual/me/",
         ContestVirtualMeController.as_view(),
         name="reejudge-contest-virtual-me",
+    ),
+    path(
+        "courses/<str:course_id>/contests/<int:contest_id>/exam-session/finish/",
+        ContestExamSessionFinishController.as_view(),
+        name="reejudge-contest-exam-session-finish",
     ),
     path(
         "courses/<str:course_id>/contests/<int:contest_id>/clarifications/",

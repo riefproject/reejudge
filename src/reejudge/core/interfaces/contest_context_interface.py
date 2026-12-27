@@ -14,6 +14,29 @@ class ExamWindowBlockDTO:
     end_time: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class ActiveExamBankLockDTO:
+    contest_id: int
+    contest_title: str
+    start_time: datetime
+    end_time: datetime
+    exam_problem_ids: frozenset[int]
+    exam_bank_problem_ids: frozenset[int]
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveExamSessionDTO:
+    contest_id: int
+    contest_title: str
+    course_id: str
+    user_id: int
+    started_at: datetime
+    ends_at: datetime
+    allowed_problem_ids: frozenset[int]
+    allowed_bank_problem_ids: frozenset[int]
+    finished_at: datetime | None = None
+
+
 class ContestContextResolverPort(Protocol):
     def get_active_contest_end_time(self, problem_id: int) -> datetime | None: ...
 
@@ -31,5 +54,28 @@ class ContestContextResolverPort(Protocol):
         problem_id: int,
         *,
         contest_id: int | None = None,
+        user_id: int | None = None,
         now: datetime | None = None,
     ) -> ExamWindowBlockDTO | None: ...
+
+    def list_active_exam_bank_locks(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> list[ActiveExamBankLockDTO]: ...
+
+    def get_active_exam_session(
+        self,
+        user_id: int,
+        *,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...
+
+    def activate_or_get_exam_session(
+        self,
+        user_id: int,
+        problem_id: int,
+        *,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...

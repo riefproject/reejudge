@@ -44,6 +44,7 @@ class ContestDTO:
     allowed_languages: tuple[str, ...] = ()
     bound_subsection_usage_key: str | None = None
     enforce_exam_window: bool = False
+    isolate_exam_session: bool = False
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
 
 
@@ -61,6 +62,7 @@ class CreateContestInputDTO:
     allowed_languages: tuple[str, ...] = ()
     bound_subsection_usage_key: str | None = None
     enforce_exam_window: bool | None = None
+    isolate_exam_session: bool | None = None
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
     problems: tuple[ContestProblemEntryInputDTO, ...] = ()
     actor_user_id: int | None = None
@@ -79,6 +81,7 @@ class UpdateContestInputDTO:
     allowed_languages: MaybeUnset[tuple[str, ...]] = UNSET
     bound_subsection_usage_key: MaybeUnset[str | None] = UNSET
     enforce_exam_window: MaybeUnset[bool] = UNSET
+    isolate_exam_session: MaybeUnset[bool] = UNSET
     scoreboard_visibility: MaybeUnset[str] = UNSET
     problems: MaybeUnset[tuple[ContestProblemEntryInputDTO, ...]] = UNSET
     actor_user_id: int | None = None

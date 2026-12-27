@@ -73,6 +73,11 @@ def _to_record_dto(sub: Submission, *, include_source: bool = False) -> Submissi
         problem_slug=problem_slug,
         chapter=chapter,
         subchapter=subchapter,
+        bank_problem_id=(
+            int(problem.bank_problem_id)
+            if problem is not None and problem.bank_problem_id is not None
+            else None
+        ),
     )
 
 
@@ -316,18 +321,20 @@ class SubmissionRepository:
         problem_id: int,
         user_id: int,
         allowed_languages: Sequence[str],
+        *,
+        since: datetime | None = None,
     ) -> dict[str, LatestLanguageSubmissionDTO]:
         target_languages = set(allowed_languages)
         if not target_languages:
             return {}
 
         latest_id_by_lang: dict[str, int] = {}
-        rows = (
-            Submission.objects.for_problem_and_user(problem_id, user_id)
-            .for_languages(list(target_languages))
-            .order_by("-submitted_at", "-id")
-            .values("id", "language")
+        qs = Submission.objects.for_problem_and_user(problem_id, user_id).for_languages(
+            list(target_languages)
         )
+        if since is not None:
+            qs = qs.filter(submitted_at__gte=since)
+        rows = qs.order_by("-submitted_at", "-id").values("id", "language")
         for row in rows:
             lang = str(row["language"])
             if lang not in latest_id_by_lang:

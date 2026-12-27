@@ -5,13 +5,18 @@ from dataclasses import replace
 from django.conf import settings
 
 from reejudge.core.constants import DEFAULT_MAX_SOURCE_BYTES
+from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.enums import CheckerType, GradingEditScope
 from reejudge.core.errors.exceptions import (
     ConflictError,
+    ContestNotStartedError,
+    ExamBankLockedError,
+    ExamSessionLockedError,
     InvalidPayloadError,
     PermissionDeniedError,
     ResourceNotFoundError,
 )
+from reejudge.core.helpers.time_helper import utc_now
 from reejudge.core.types import is_set
 from reejudge.modules.problems.dtos.problem_config_dto import (
     AutoPopulatePlanDTO,
@@ -76,6 +81,7 @@ class ProblemConfigService:
         manifest_port: ProblemBundleManifestPort | None = None,
         metadata_sync: ProblemMetadataSyncPort | None = None,
         bank_repo: BankProblemRepository | None = None,
+        contest_deadline_resolver: object | None = None,
     ) -> None:
         self._repository: ProblemConfigRepositoryPort = (
             repository if repository is not None else ProblemConfigRepository()
@@ -83,8 +89,19 @@ class ProblemConfigService:
         self._manifest_port = manifest_port
         self._metadata_sync = metadata_sync
         self._bank_repo = bank_repo if bank_repo is not None else BankProblemRepository()
+        self._contest_deadline_resolver = (
+            contest_deadline_resolver
+            if contest_deadline_resolver is not None
+            else (get_contest_context_resolver() if repository is None else None)
+        )
 
-    def get_by_usage_key(self, usage_key: str) -> ProblemSummaryDTO:
+    def get_by_usage_key(
+        self,
+        usage_key: str,
+        *,
+        is_staff: bool = True,
+        user_id: int | None = None,
+    ) -> ProblemSummaryDTO:
         normalized = usage_key.strip()
         if not normalized:
             raise InvalidPayloadError(
@@ -97,7 +114,66 @@ class ProblemConfigService:
                 "Problem configuration not found.",
                 details={"usage_key": normalized},
             )
+        if not is_staff:
+            self._enforce_learner_exam_access(config, user_id=user_id)
         return to_problem_summary(config)
+
+    def _enforce_learner_exam_access(
+        self,
+        config: ProblemConfigDTO,
+        *,
+        user_id: int | None,
+    ) -> None:
+        resolver = self._contest_deadline_resolver
+        if resolver is None:
+            return
+        now = utc_now()
+        get_block = getattr(resolver, "get_exam_window_block", None)
+        if callable(get_block):
+            block = get_block(config.id, user_id=user_id, now=now)
+            if block is not None and block.reason == "NOT_STARTED":
+                raise ContestNotStartedError(
+                    "This exam contest has not started yet.",
+                    details={
+                        "contest_id": block.contest_id,
+                        "contest_title": block.contest_title,
+                        "start_time": block.start_time.isoformat(),
+                        "end_time": block.end_time.isoformat(),
+                    },
+                )
+        if user_id is not None:
+            activate = getattr(resolver, "activate_or_get_exam_session", None)
+            if callable(activate):
+                session = activate(user_id, config.id, now=now)
+                if session is not None and config.id not in session.allowed_problem_ids:
+                    raise ExamSessionLockedError(
+                        "You have an active exam session; other problems are temporarily locked.",
+                        details={
+                            "contest_id": session.contest_id,
+                            "contest_title": session.contest_title,
+                            "course_id": session.course_id,
+                            "allowed_problem_ids": sorted(session.allowed_problem_ids),
+                            "started_at": session.started_at.isoformat(),
+                            "ends_at": session.ends_at.isoformat(),
+                        },
+                    )
+        list_locks = getattr(resolver, "list_active_exam_bank_locks", None)
+        if callable(list_locks) and config.bank_problem_id is not None:
+            for lock in list_locks(now=now):
+                if (
+                    config.bank_problem_id in lock.exam_bank_problem_ids
+                    and config.id not in lock.exam_problem_ids
+                ):
+                    raise ExamBankLockedError(
+                        "This problem shares a bank problem with an active exam "
+                        "and is temporarily locked.",
+                        details={
+                            "contest_id": lock.contest_id,
+                            "contest_title": lock.contest_title,
+                            "start_time": lock.start_time.isoformat(),
+                            "end_time": lock.end_time.isoformat(),
+                        },
+                    )
 
     def get_admin_config(self, problem_id: int) -> ProblemConfigDTO:
         config = self._repository.get_by_id(problem_id)

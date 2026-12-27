@@ -312,7 +312,11 @@ class ProblemSamplesController(ReejudgeAPIView):
     def get(self, request: Request, problem_id: int) -> Response:
         course_id = self._service.resolve_course_id(problem_id)
         is_staff = _is_actor_staff(request, course_id, self.access_port)
-        samples = self._service.get_sample_testcases(problem_id, is_staff=is_staff)
+        samples = self._service.get_sample_testcases(
+            problem_id,
+            is_staff=is_staff,
+            user_id=int(request.user.id or 0),
+        )
         return Response(
             SampleTestcaseListResponseSerializer({"results": samples}).data,
             status=status.HTTP_200_OK,
@@ -642,7 +646,11 @@ class ProblemOutputOnlyInputsController(ReejudgeAPIView):
     def get(self, request: Request, problem_id: int) -> HttpResponse:
         course_id = self._service.resolve_course_id(problem_id)
         is_staff = _is_actor_staff(request, course_id, self.access_port)
-        zip_bytes = self._service.get_output_only_inputs_zip(problem_id, is_staff=is_staff)
+        zip_bytes = self._service.get_output_only_inputs_zip(
+            problem_id,
+            is_staff=is_staff,
+            user_id=int(request.user.id or 0),
+        )
         response = HttpResponse(zip_bytes, content_type="application/zip")
         response["Content-Disposition"] = f'attachment; filename="problem-{problem_id}-inputs.zip"'
         return response

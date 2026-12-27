@@ -4,6 +4,7 @@ from reejudge.modules.bundles.models import TestcaseBundle
 from reejudge.modules.contests.models import (
     Contest,
     ContestClarification,
+    ContestExamSession,
     ContestProblem,
     ContestVirtualSession,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "BankProblemAsset",
     "Contest",
     "ContestClarification",
+    "ContestExamSession",
     "ContestProblem",
     "ContestVirtualSession",
     "CustomRun",

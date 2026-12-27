@@ -42,6 +42,8 @@ from reejudge.modules.submissions.helpers import (
     determine_submit_priority,
     extract_output_only_inputs_zip,
     extract_sample_testcases,
+    raise_if_exam_bank_locked,
+    raise_if_exam_session_conflicts,
     raise_if_exam_window_blocked,
     validate_allowed_language,
     validate_custom_input,
@@ -107,6 +109,8 @@ class CustomRunService:
         if not dto.is_staff:
             self._check_exam_window(
                 problem.id,
+                bank_problem_id=problem.bank_problem_id,
+                user_id=dto.user_id,
                 contest_id=dto.contest_id,
                 now=now,
                 allow_after_end=False,
@@ -218,6 +222,7 @@ class CustomRunService:
         *,
         is_staff: bool = False,
         contest_id: int | None = None,
+        user_id: int | None = None,
     ) -> list[dict[str, Any]]:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
@@ -228,6 +233,8 @@ class CustomRunService:
         if not is_staff:
             self._check_exam_window(
                 problem.id,
+                bank_problem_id=problem.bank_problem_id,
+                user_id=user_id,
                 contest_id=contest_id,
                 now=utc_now(),
                 allow_after_end=True,
@@ -247,6 +254,7 @@ class CustomRunService:
         *,
         is_staff: bool = False,
         contest_id: int | None = None,
+        user_id: int | None = None,
     ) -> bytes:
         problem = self._problem_repo.get_by_id(problem_id)
         if problem is None:
@@ -257,6 +265,8 @@ class CustomRunService:
         if not is_staff:
             self._check_exam_window(
                 problem.id,
+                bank_problem_id=problem.bank_problem_id,
+                user_id=user_id,
                 contest_id=contest_id,
                 now=utc_now(),
                 allow_after_end=True,
@@ -289,15 +299,32 @@ class CustomRunService:
         self,
         problem_id: int,
         *,
+        bank_problem_id: int | None,
+        user_id: int | None,
         contest_id: int | None,
         now: object,
         allow_after_end: bool,
     ) -> None:
-        get_block = getattr(self._contest_deadline_resolver, "get_exam_window_block", None)
+        resolver = self._contest_deadline_resolver
+        if resolver is None:
+            return
+        get_block = getattr(resolver, "get_exam_window_block", None)
         if callable(get_block):
             raise_if_exam_window_blocked(
-                get_block(problem_id, contest_id=contest_id, now=now),
+                get_block(problem_id, contest_id=contest_id, user_id=user_id, now=now),
                 allow_after_end=allow_after_end,
+            )
+        if user_id is not None:
+            activate = getattr(resolver, "activate_or_get_exam_session", None)
+            if callable(activate):
+                session = activate(user_id, problem_id, contest_id=contest_id, now=now)
+                raise_if_exam_session_conflicts(session, problem_id=problem_id)
+        list_locks = getattr(resolver, "list_active_exam_bank_locks", None)
+        if callable(list_locks):
+            raise_if_exam_bank_locked(
+                problem_id=problem_id,
+                bank_problem_id=bank_problem_id,
+                locks=list_locks(now=now),
             )
 
     def _safe_release_slot(self, user_id: int, job_id: str) -> None:

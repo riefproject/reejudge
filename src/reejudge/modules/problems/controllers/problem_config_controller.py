@@ -5,6 +5,10 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from reejudge.core.interfaces.access_interface import (
+    CourseAccessPort,
+    OpenEdxOrDjangoAccessAdapter,
+)
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
@@ -34,6 +38,7 @@ from reejudge.modules.submissions.services.read_model_sync_adapter import (
 
 class ProblemByUsageKeyController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     def __init__(
         self,
@@ -58,13 +63,22 @@ class ProblemByUsageKeyController(ReejudgeAPIView):
             401: ErrorEnvelopeResponseSerializer,
             403: ErrorEnvelopeResponseSerializer,
             404: ErrorEnvelopeResponseSerializer,
+            409: ErrorEnvelopeResponseSerializer,
         },
         examples=[PROBLEM_SUMMARY_RESPONSE_EXAMPLE, ERROR_NOT_FOUND_EXAMPLE],
     )
     def get(self, request: Request) -> Response:
         query_serializer = UsageKeyQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
-        summary = self._service.get_by_usage_key(query_serializer.validated_data["usage_key"])
+        usage_key = query_serializer.validated_data["usage_key"]
+        course_id = self._service.resolve_course_id_by_usage_key(usage_key)
+        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        user_id = int(request.user.id) if getattr(request.user, "id", None) is not None else None
+        summary = self._service.get_by_usage_key(
+            usage_key,
+            is_staff=is_staff,
+            user_id=user_id,
+        )
         response_serializer = ProblemSummaryResponseSerializer(summary)
         return Response(response_serializer.data, status=status.HTTP_200_OK)
 

@@ -29,6 +29,7 @@ class Contest(models.Model):
         unique=True,
     )
     enforce_exam_window = models.BooleanField(default=False)
+    isolate_exam_session = models.BooleanField(default=False)
     scoreboard_visibility = models.CharField(
         max_length=16,
         choices=[(v.value, v.value) for v in ScoreboardVisibility],

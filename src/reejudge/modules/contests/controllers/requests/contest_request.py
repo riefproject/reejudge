@@ -58,6 +58,16 @@ class CreateContestRequestSerializer(serializers.Serializer):
             "Defaults to true when bound_subsection_usage_key is set, false otherwise."
         ),
     )
+    isolate_exam_session = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=(
+            "When true (requires enforce_exam_window=true), activates a per-user focus lock "
+            "(HTTP 409 EXAM_SESSION_LOCKED) on all other problems and prior submissions once "
+            "the participant enters the exam, until the exam ends or they finish."
+        ),
+    )
     scoreboard_visibility = serializers.ChoiceField(
         choices=[v.value for v in ScoreboardVisibility],
         required=False,
@@ -99,6 +109,7 @@ class CreateContestRequestSerializer(serializers.Serializer):
             allowed_languages=allowed_languages,
             bound_subsection_usage_key=bound_subsection,
             enforce_exam_window=data.get("enforce_exam_window"),
+            isolate_exam_session=data.get("isolate_exam_session"),
             scoreboard_visibility=str(
                 data.get("scoreboard_visibility", ScoreboardVisibility.PUBLIC.value)
             ),
@@ -135,6 +146,7 @@ class UpdateContestRequestSerializer(serializers.Serializer):
         allow_blank=True,
     )
     enforce_exam_window = serializers.BooleanField(required=False)
+    isolate_exam_session = serializers.BooleanField(required=False)
     scoreboard_visibility = serializers.ChoiceField(
         choices=[v.value for v in ScoreboardVisibility],
         required=False,
@@ -175,6 +187,7 @@ class UpdateContestRequestSerializer(serializers.Serializer):
             allowed_languages=allowed_langs_val,  # type: ignore[arg-type]
             bound_subsection_usage_key=bound_sub_val,  # type: ignore[arg-type]
             enforce_exam_window=data.get("enforce_exam_window", UNSET),
+            isolate_exam_session=data.get("isolate_exam_session", UNSET),
             scoreboard_visibility=data.get("scoreboard_visibility", UNSET),
             is_active=data.get("is_active", UNSET),
             problems=problems_val,  # type: ignore[arg-type]

@@ -75,6 +75,7 @@ class SubmissionRecordDTO:
     chapter: str = ""
     subchapter: str = ""
     username: str = ""
+    bank_problem_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +152,7 @@ class SubmissionHistoryItemDTO:
     chapter: str = ""
     subchapter: str = ""
     username: str = ""
+    bank_problem_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

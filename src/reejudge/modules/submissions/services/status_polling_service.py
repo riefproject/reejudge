@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from reejudge.core.broker_client import RedisStreamsBrokerClient
+from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.enums import GradingStatus
 from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
 from reejudge.core.helpers.time_helper import utc_now
@@ -18,6 +19,7 @@ from reejudge.modules.problems.interfaces import (
 )
 from reejudge.modules.problems.repositories import ProblemConfigRepository
 from reejudge.modules.submissions.dtos import CustomRunStatusDTO, SubmissionStatusDTO
+from reejudge.modules.submissions.helpers import raise_if_submission_exam_locked
 from reejudge.modules.submissions.interfaces import (
     CustomRunRepositoryPort,
     SubmissionRepositoryPort,
@@ -47,7 +49,11 @@ class StatusPollingService:
             custom_run_repo if custom_run_repo is not None else CustomRunRepository()
         )
         self._broker: JobBrokerPort = broker if broker is not None else RedisStreamsBrokerClient()
-        self._contest_deadline_resolver = contest_deadline_resolver
+        self._contest_deadline_resolver = (
+            contest_deadline_resolver
+            if contest_deadline_resolver is not None
+            else (get_contest_context_resolver() if problem_repo is None else None)
+        )
 
     def get_submission_status(
         self,
@@ -75,6 +81,24 @@ class StatusPollingService:
                 details={"problem_id": record.problem_id},
             )
 
+        now = utc_now()
+        if not is_staff and self._contest_deadline_resolver is not None:
+            get_session = getattr(self._contest_deadline_resolver, "get_active_exam_session", None)
+            session = get_session(actor_user_id, now=now) if callable(get_session) else None
+            list_locks = getattr(
+                self._contest_deadline_resolver,
+                "list_active_exam_bank_locks",
+                None,
+            )
+            locks = tuple(list_locks(now=now)) if callable(list_locks) else ()
+            raise_if_submission_exam_locked(
+                problem_id=record.problem_id,
+                bank_problem_id=record.bank_problem_id or problem.bank_problem_id,
+                submitted_at=record.submitted_at,
+                locks=locks,
+                session=session,
+            )
+
         effective_status = record.status or GradingStatus.PENDING_ENQUEUE.value
         if (
             effective_status == GradingStatus.QUEUED.value
@@ -94,7 +118,7 @@ class StatusPollingService:
         mask = should_mask_correctness(
             show_correctness=problem.show_correctness,
             due_date=effective_deadline,
-            now=utc_now(),
+            now=now,
             is_staff=is_staff,
         )
         masked = mask_verdict_payload(

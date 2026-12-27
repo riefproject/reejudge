@@ -4,7 +4,11 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from reejudge.core.interfaces.contest_context_interface import ExamWindowBlockDTO
+from reejudge.core.interfaces.contest_context_interface import (
+    ActiveExamBankLockDTO,
+    ActiveExamSessionDTO,
+    ExamWindowBlockDTO,
+)
 from reejudge.modules.problems.dtos.directory_dto import (
     CourseProblemBlockDTO,
     ProblemDirectoryFilterDTO,
@@ -33,8 +37,31 @@ class ContestDeadlineResolverPort(Protocol):
         problem_id: int,
         *,
         contest_id: int | None = None,
+        user_id: int | None = None,
         now: datetime | None = None,
     ) -> ExamWindowBlockDTO | None: ...
+
+    def list_active_exam_bank_locks(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> list[ActiveExamBankLockDTO]: ...
+
+    def get_active_exam_session(
+        self,
+        user_id: int,
+        *,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...
+
+    def activate_or_get_exam_session(
+        self,
+        user_id: int,
+        problem_id: int,
+        *,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...
 
 
 class ProblemConfigRepositoryPort(Protocol):

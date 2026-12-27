@@ -77,6 +77,22 @@ class ScoreboardHiddenError(ReejudgeError):
     default_message = "The scoreboard is currently hidden for participants."
 
 
+class ExamBankLockedError(ReejudgeError):
+    code = "EXAM_BANK_LOCKED"
+    http_status = 403
+    default_message = (
+        "This problem shares a bank problem with an active exam and is temporarily locked."
+    )
+
+
+class ExamSubmissionLockedError(ReejudgeError):
+    code = "EXAM_SUBMISSION_LOCKED"
+    http_status = 403
+    default_message = (
+        "Previous submissions for this problem are temporarily locked while an exam is active."
+    )
+
+
 class MaxAttemptsExceededError(ReejudgeError):
     code = "MAX_ATTEMPTS_EXCEEDED"
     http_status = 403
@@ -93,6 +109,15 @@ class ConflictError(ReejudgeError):
     code = "CONFLICT"
     http_status = 409
     default_message = "Request conflicts with the current state of the resource."
+
+
+class ExamSessionLockedError(ReejudgeError):
+    code = "EXAM_SESSION_LOCKED"
+    http_status = 409
+    default_message = (
+        "You have an active exam session; other problems and previous submissions "
+        "are temporarily locked until your exam ends."
+    )
 
 
 class NoActiveTestcaseBundleError(ReejudgeError):

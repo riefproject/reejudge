@@ -95,6 +95,8 @@ class SubmissionRepositoryPort(Protocol):
         problem_id: int,
         user_id: int,
         allowed_languages: Sequence[str],
+        *,
+        since: datetime | None = None,
     ) -> dict[str, LatestLanguageSubmissionDTO]: ...
 
     def lock_or_create_user_score(

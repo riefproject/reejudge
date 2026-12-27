@@ -19,6 +19,7 @@ from reejudge.modules.contests.controllers.requests import (
 from reejudge.modules.contests.controllers.responses import (
     ContestResponseSerializer,
     CourseSubsectionListResponseSerializer,
+    ExamSessionReleaseResponseSerializer,
     LeaderboardResponseSerializer,
 )
 from reejudge.modules.contests.controllers.samples import CREATE_CONTEST_REQUEST_EXAMPLE
@@ -226,3 +227,33 @@ class AdminContestSyncSubsectionController(BaseAdminContestController[ContestSer
         del request
         contest = self._service.sync_bound_subsection(contest_id)
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+
+class AdminContestExamSessionReleaseController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="Release or reset a participant's isolated exam session",
+        description=(
+            "Deletes the specified user's exam session record for this contest so their "
+            "per-user focus lock is lifted and they can re-enter if the exam window is still open."
+        ),
+        request=None,
+        responses={
+            200: ExamSessionReleaseResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, contest_id: int, user_id: int) -> Response:
+        del request
+        released = self._service.release_user_exam_session(
+            contest_id=contest_id,
+            user_id=user_id,
+        )
+        return Response(
+            ExamSessionReleaseResponseSerializer({"released": released}).data,
+            status=status.HTTP_200_OK,
+        )

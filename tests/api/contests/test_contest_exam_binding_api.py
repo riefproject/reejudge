@@ -345,7 +345,7 @@ def test_exam_window_locks_and_scoreboard_visibility(
     lb_url = f"/api/reejudge/v1/courses/{course_id}/contests/{contest_id}/leaderboard/"
     lb_pre = client_learner.get(lb_url)
     assert lb_pre.status_code == 403
-    assert lb_pre.json()["error"]["code"] == "SCOREBOARD_HIDDEN"
+    assert lb_pre.json()["error"]["code"] == "CONTEST_NOT_STARTED"
 
     # Staff can always preview editor-state and official leaderboard.
     assert (

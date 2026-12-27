@@ -31,6 +31,7 @@ class ContestResponseSerializer(serializers.Serializer):
     )
     bound_subsection_usage_key = serializers.CharField(allow_null=True, required=False)
     enforce_exam_window = serializers.BooleanField(default=False)
+    isolate_exam_session = serializers.BooleanField(default=False)
     scoreboard_visibility = serializers.CharField(default="PUBLIC")
     is_active = serializers.BooleanField()
     created_at = serializers.DateTimeField()
@@ -111,3 +112,22 @@ class CourseSubsectionSummaryResponseSerializer(serializers.Serializer):
 
 class CourseSubsectionListResponseSerializer(serializers.Serializer):
     results = CourseSubsectionSummaryResponseSerializer(many=True)
+
+
+class ActiveExamSessionResponseSerializer(serializers.Serializer):
+    contest_id = serializers.IntegerField()
+    contest_title = serializers.CharField()
+    course_id = serializers.CharField()
+    user_id = serializers.IntegerField()
+    started_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    finished_at = serializers.DateTimeField(allow_null=True)
+    allowed_problem_ids = serializers.ListField(child=serializers.IntegerField())
+
+
+class ActiveExamSessionEnvelopeResponseSerializer(serializers.Serializer):
+    active_session = ActiveExamSessionResponseSerializer(allow_null=True)
+
+
+class ExamSessionReleaseResponseSerializer(serializers.Serializer):
+    released = serializers.BooleanField()

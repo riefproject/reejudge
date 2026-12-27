@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -10,10 +11,14 @@ from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
     OpenEdxOrDjangoAccessAdapter,
 )
+from reejudge.core.interfaces.contest_context_interface import ActiveExamSessionDTO
+from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.contests.controllers.base_contest_controller import (
     BaseCourseContestController,
 )
 from reejudge.modules.contests.controllers.responses import (
+    ActiveExamSessionEnvelopeResponseSerializer,
+    ActiveExamSessionResponseSerializer,
     ContestListResponseSerializer,
     ContestVirtualSessionResponseSerializer,
     LeaderboardResponseSerializer,
@@ -22,13 +27,30 @@ from reejudge.modules.contests.controllers.samples import LEADERBOARD_RESPONSE_E
 from reejudge.modules.contests.services import ContestService
 
 
+def _serialize_exam_session(session: ActiveExamSessionDTO) -> dict[str, object]:
+    return {
+        "contest_id": session.contest_id,
+        "contest_title": session.contest_title,
+        "course_id": session.course_id,
+        "user_id": session.user_id,
+        "started_at": session.started_at,
+        "ends_at": session.ends_at,
+        "finished_at": session.finished_at,
+        "allowed_problem_ids": sorted(session.allowed_problem_ids),
+    }
+
+
 class CourseContestsListController(BaseCourseContestController[ContestService]):
     service_class = ContestService
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
 
     @extend_schema(
         tags=["Contests"],
         summary="List contests registered for a course",
-        description="Lists all contests configured for the specified course.",
+        description=(
+            "Lists all contests configured for the specified course. For non-staff learners, "
+            "problems of upcoming enforced exam contests are withheld until start_time."
+        ),
         responses={
             200: ContestListResponseSerializer,
             401: ErrorEnvelopeResponseSerializer,
@@ -36,8 +58,8 @@ class CourseContestsListController(BaseCourseContestController[ContestService]):
         },
     )
     def get(self, request: Request, course_id: str) -> Response:
-        del request
-        contests = self._service.list_course_contests(course_id)
+        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        contests = self._service.list_course_contests(course_id, is_staff=is_staff)
         return Response(
             ContestListResponseSerializer({"results": contests}).data,
             status=status.HTTP_200_OK,
@@ -134,5 +156,66 @@ class ContestVirtualMeController(BaseCourseContestController[ContestService]):
         )
         return Response(
             ContestVirtualSessionResponseSerializer(session).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ActiveExamSessionController(ReejudgeAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def __init__(self, service: ContestService | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        self._service = service if service is not None else ContestService()
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Get the authenticated user's currently active isolated exam session",
+        description=(
+            "Returns the caller's active per-user exam focus session (if any), "
+            "or null when no isolated exam session is currently active."
+        ),
+        responses={
+            200: ActiveExamSessionEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request) -> Response:
+        session = self._service.get_my_active_exam_session(user_id=int(request.user.id))
+        payload = {
+            "active_session": _serialize_exam_session(session) if session is not None else None
+        }
+        return Response(
+            ActiveExamSessionEnvelopeResponseSerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContestExamSessionFinishController(BaseCourseContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Finish the current user's isolated exam session early",
+        description=(
+            "Marks the authenticated user's exam session as finished, releasing the 409 focus "
+            "lock on other problems while closing further submissions to this exam."
+        ),
+        request=None,
+        responses={
+            200: ActiveExamSessionResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, course_id: str, contest_id: int) -> Response:
+        session = self._service.finish_my_exam_session(
+            course_id=course_id,
+            contest_id=contest_id,
+            user_id=int(request.user.id),
+        )
+        return Response(
+            ActiveExamSessionResponseSerializer(_serialize_exam_session(session)).data,
             status=status.HTTP_200_OK,
         )

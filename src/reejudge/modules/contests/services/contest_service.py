@@ -9,6 +9,7 @@ from reejudge.core.constants import DEFAULT_SCOREBOARD_CACHE_TTL_SECONDS
 from reejudge.core.enums import LanguageCode, ScoreboardVisibility, ScoringStyle
 from reejudge.core.errors.exceptions import (
     ConflictError,
+    ContestNotStartedError,
     InvalidLanguageError,
     InvalidPayloadError,
     ResourceNotFoundError,
@@ -16,6 +17,7 @@ from reejudge.core.errors.exceptions import (
 )
 from reejudge.core.helpers.time_helper import to_utc, utc_now
 from reejudge.core.interfaces.broker_interface import ScoreboardCachePort
+from reejudge.core.interfaces.contest_context_interface import ActiveExamSessionDTO
 from reejudge.core.types import UNSET, is_set
 from reejudge.modules.contests.dtos.contest_dto import (
     ContestDTO,
@@ -43,7 +45,10 @@ from reejudge.modules.contests.interfaces import (
     SubsectionSnapshotDTO,
     get_subsection_sync_store,
 )
-from reejudge.modules.contests.repositories.contest_repository import ContestRepository
+from reejudge.modules.contests.repositories.contest_repository import (
+    ContestDeadlineResolver,
+    ContestRepository,
+)
 from reejudge.modules.contests.repositories.contest_v2_repository import (
     ContestVirtualSessionRepository,
     mark_contest_unfrozen,
@@ -81,8 +86,24 @@ class ContestService:
             else (get_subsection_sync_store() if contest_repo is None else None)
         )
 
-    def list_course_contests(self, course_id: str) -> list[ContestDTO]:
-        return self._contest_repo.list_for_course(course_id)
+    def list_course_contests(
+        self,
+        course_id: str,
+        *,
+        is_staff: bool = True,
+        now: datetime | None = None,
+    ) -> list[ContestDTO]:
+        contests = self._contest_repo.list_for_course(course_id)
+        if is_staff:
+            return contests
+        current_time = to_utc(now or utc_now())
+        sanitized: list[ContestDTO] = []
+        for contest in contests:
+            if contest.enforce_exam_window and current_time < to_utc(contest.start_time):
+                sanitized.append(replace(contest, problems=()))
+            else:
+                sanitized.append(contest)
+        return sanitized
 
     def list_course_subsections(self, course_id: str) -> list[CourseSubsectionSummaryDTO]:
         if self._subsection_sync_store is None:
@@ -158,6 +179,11 @@ class ContestService:
             if dto.enforce_exam_window is not None
             else (bound_key is not None)
         )
+        isolate_exam_session = (
+            dto.isolate_exam_session
+            if dto.isolate_exam_session is not None
+            else enforce_exam_window
+        )
         _validate_contest_params(
             style=dto.style,
             start_time=start_time,
@@ -167,6 +193,7 @@ class ContestService:
             allowed_languages=dto.allowed_languages,
             scoreboard_visibility=dto.scoreboard_visibility,
             enforce_exam_window=enforce_exam_window,
+            isolate_exam_session=isolate_exam_session,
             allow_virtual=dto.allow_virtual,
         )
 
@@ -185,6 +212,7 @@ class ContestService:
             end_time=end_time,
             bound_subsection_usage_key=bound_key,
             enforce_exam_window=enforce_exam_window,
+            isolate_exam_session=isolate_exam_session,
             problems=problems,
         )
         created = self._contest_repo.create_contest(resolved_dto)
@@ -235,6 +263,15 @@ class ContestService:
             if is_set(dto.enforce_exam_window)
             else (True if newly_bound else current.enforce_exam_window)
         )
+        isolate_exam_session = (
+            dto.isolate_exam_session
+            if is_set(dto.isolate_exam_session)
+            else (
+                False
+                if not enforce_exam_window
+                else (True if newly_bound else current.isolate_exam_session)
+            )
+        )
         allow_virtual = (
             dto.allow_virtual
             if is_set(dto.allow_virtual)
@@ -250,6 +287,7 @@ class ContestService:
             allowed_languages=allowed_languages,
             scoreboard_visibility=scoreboard_visibility,
             enforce_exam_window=enforce_exam_window,
+            isolate_exam_session=isolate_exam_session,
             allow_virtual=allow_virtual,
         )
 
@@ -271,6 +309,13 @@ class ContestService:
             enforce_exam_window=(
                 enforce_exam_window
                 if is_set(dto.enforce_exam_window) or newly_bound
+                else UNSET
+            ),
+            isolate_exam_session=(
+                isolate_exam_session
+                if is_set(dto.isolate_exam_session)
+                or newly_bound
+                or (not enforce_exam_window and current.isolate_exam_session)
                 else UNSET
             ),
             allow_virtual=(
@@ -380,6 +425,58 @@ class ContestService:
             )
         return session
 
+    def get_my_active_exam_session(
+        self,
+        *,
+        user_id: int,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None:
+        return ContestDeadlineResolver().get_active_exam_session(user_id, now=now)
+
+    def finish_my_exam_session(
+        self,
+        *,
+        course_id: str,
+        contest_id: int,
+        user_id: int,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO:
+        contest = self._require_course_contest(course_id, contest_id)
+        current_time = now or utc_now()
+        resolver = ContestDeadlineResolver()
+        session = resolver.finish_exam_session(contest.id, user_id, now=current_time)
+        if session is None:
+            # Create-and-finish cleanly so learners can mark exam finished even if they
+            # opened only the contest overview before deciding to finish.
+            if not contest.enforce_exam_window or current_time < to_utc(contest.start_time):
+                raise InvalidPayloadError(
+                    "No active exam session to finish for this contest.",
+                    details={"contest_id": contest.id},
+                )
+            if contest.problems:
+                resolver.activate_or_get_exam_session(
+                    user_id,
+                    contest.problems[0].problem_id,
+                    contest_id=contest.id,
+                    now=current_time,
+                )
+            session = resolver.finish_exam_session(contest.id, user_id, now=current_time)
+            if session is None:
+                raise ResourceNotFoundError(
+                    "Exam session not found for current user.",
+                    details={"contest_id": contest.id},
+                )
+        return session
+
+    def release_user_exam_session(
+        self,
+        *,
+        contest_id: int,
+        user_id: int,
+    ) -> bool:
+        self.get_contest(contest_id)
+        return ContestDeadlineResolver().release_exam_session(contest_id, user_id)
+
     def get_leaderboard(
         self,
         *,
@@ -392,6 +489,19 @@ class ContestService:
     ) -> LeaderboardDTO:
         contest = self._require_course_contest(course_id, contest_id)
         current_time = now or utc_now()
+
+        if not is_staff and contest.enforce_exam_window and to_utc(current_time) < to_utc(
+            contest.start_time
+        ):
+            raise ContestNotStartedError(
+                "This exam contest has not started yet.",
+                details={
+                    "contest_id": contest.id,
+                    "contest_title": contest.title,
+                    "start_time": contest.start_time.isoformat(),
+                    "end_time": contest.end_time.isoformat(),
+                },
+            )
 
         if not is_staff and is_scoreboard_hidden_for_learner(
             visibility=contest.scoreboard_visibility,
@@ -710,6 +820,7 @@ def _validate_contest_params(
     allowed_languages: tuple[str, ...] = (),
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value,
     enforce_exam_window: bool = False,
+    isolate_exam_session: bool = False,
     allow_virtual: bool = False,
 ) -> None:
     if style not in _VALID_STYLES:
@@ -726,6 +837,11 @@ def _validate_contest_params(
         raise InvalidPayloadError(
             "Virtual contest mode cannot be enabled on an exam-enforced synchronous contest.",
             details={"enforce_exam_window": True, "allow_virtual": True},
+        )
+    if isolate_exam_session and not enforce_exam_window:
+        raise InvalidPayloadError(
+            "isolate_exam_session requires enforce_exam_window to be enabled.",
+            details={"isolate_exam_session": True, "enforce_exam_window": False},
         )
     if end_time <= start_time:
         raise InvalidPayloadError("Contest end_time must be after start_time.")
