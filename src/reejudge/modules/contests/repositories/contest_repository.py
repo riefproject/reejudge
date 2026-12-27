@@ -516,6 +516,56 @@ class ContestDeadlineResolver:
         )
         return _to_active_exam_session_dto(reloaded)
 
+    def activate_exam_session_for_subsection(
+        self,
+        user_id: int,
+        subsection_usage_key: str,
+        *,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None:
+        normalized = subsection_usage_key.strip()
+        if not normalized:
+            return None
+        current_time = now or utc_now()
+        existing = self.get_active_exam_session(user_id, now=current_time)
+        if existing is not None:
+            return existing
+
+        contest = (
+            Contest.objects.filter(
+                bound_subsection_usage_key=normalized,
+                is_active=True,
+                enforce_exam_window=True,
+                isolate_exam_session=True,
+                start_time__lte=current_time,
+                end_time__gte=current_time,
+            )
+            .order_by("end_time", "id")
+            .first()
+        )
+        if contest is None:
+            return None
+
+        session, _ = ContestExamSession.objects.get_or_create(
+            contest_id=contest.id,
+            user_id=user_id,
+            defaults={
+                "started_at": current_time,
+                "ends_at": contest.end_time,
+            },
+        )
+        if session.finished_at is not None:
+            return None
+        if to_utc(session.ends_at) != to_utc(contest.end_time):
+            session.ends_at = contest.end_time
+            session.save(update_fields=["ends_at"])
+        reloaded = (
+            ContestExamSession.objects.select_related("contest")
+            .prefetch_related("contest__contest_problems__problem")
+            .get(id=session.id)
+        )
+        return _to_active_exam_session_dto(reloaded)
+
     def finish_exam_session(
         self,
         contest_id: int,
@@ -557,11 +607,15 @@ def _to_active_exam_session_dto(session: ContestExamSession) -> ActiveExamSessio
     contest = session.contest
     prob_ids: set[int] = set()
     bank_ids: set[int] = set()
+    usage_keys: set[str] = set()
     for cp in contest.contest_problems.all():
         prob_ids.add(int(cp.problem_id))
         bank_id = getattr(cp.problem, "bank_problem_id", None)
         if bank_id is not None:
             bank_ids.add(int(bank_id))
+        uk = getattr(cp.problem, "usage_key", None)
+        if uk:
+            usage_keys.add(str(uk))
     effective_ends = min(to_utc(session.ends_at), to_utc(contest.end_time))
     return ActiveExamSessionDTO(
         contest_id=contest.id,
@@ -573,6 +627,8 @@ def _to_active_exam_session_dto(session: ContestExamSession) -> ActiveExamSessio
         allowed_problem_ids=frozenset(prob_ids),
         allowed_bank_problem_ids=frozenset(bank_ids),
         finished_at=session.finished_at,
+        bound_subsection_usage_key=contest.bound_subsection_usage_key,
+        allowed_problem_usage_keys=frozenset(usage_keys),
     )
 
 

@@ -1,5 +1,8 @@
 if "drf_spectacular" not in INSTALLED_APPS:
     INSTALLED_APPS.append("drf_spectacular")
+_REEJUDGE_EXAM_FOCUS_MW = "reejudge.edx_bridge.exam_focus_middleware.ExamFocusMiddleware"
+if "MIDDLEWARE" in globals() and _REEJUDGE_EXAM_FOCUS_MW not in MIDDLEWARE:
+    MIDDLEWARE.append(_REEJUDGE_EXAM_FOCUS_MW)
 REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "drf_spectacular.openapi.AutoSchema"
 SPECTACULAR_SETTINGS = {
     **(globals().get("SPECTACULAR_SETTINGS") or {}),

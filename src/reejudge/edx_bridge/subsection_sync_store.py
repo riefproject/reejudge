@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import datetime
 from typing import Any, Protocol
@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 _SYNC_GUARD_LOCK = threading.Lock()
 _SUPPRESSED_COURSES_UNTIL: dict[str, float] = {}
 _SYNC_GUARD_TTL_SECONDS = 10.0
+
+_ALLOWED_KEYS_CACHE_LOCK = threading.Lock()
+_ALLOWED_KEYS_CACHE: dict[tuple[str | None, tuple[str, ...]], tuple[float, frozenset[str]]] = {}
+_ALLOWED_KEYS_CACHE_TTL_SECONDS = 30.0
 
 
 def mark_course_sync_suppressed(
@@ -116,6 +120,19 @@ def _resolve_actor_user_id(user_id: int | None) -> object:
         return ModuleStoreEnum.UserID.mgmt_command
     except ImportError:
         return 0
+
+
+def _collect_all_descendant_usage_keys(block: object) -> set[str]:
+    keys: set[str] = set()
+    loc = getattr(block, "location", None)
+    if loc is not None:
+        keys.add(str(loc))
+    get_children = getattr(block, "get_children", None)
+    if not callable(get_children):
+        return keys
+    for child in get_children():
+        keys.update(_collect_all_descendant_usage_keys(child))
+    return keys
 
 
 def _collect_reejudge_usage_keys(block: object) -> list[str]:
@@ -343,6 +360,84 @@ class OpenEdxSubsectionSyncStore:
                 store.update_item(seq, actor)
                 store.publish(getattr(seq, "location", parsed_key), actor)
             return True
+
+    def collect_allowed_usage_keys(
+        self,
+        subsection_usage_key: str | None,
+        problem_usage_keys: Sequence[str] = (),
+        *,
+        use_cache: bool = True,
+    ) -> frozenset[str]:
+        normalized_sub = (subsection_usage_key or "").strip() or None
+        normalized_probs = tuple(sorted({uk.strip() for uk in problem_usage_keys if uk.strip()}))
+        cache_key = (normalized_sub, normalized_probs)
+
+        if use_cache:
+            now_mono = time.monotonic()
+            with _ALLOWED_KEYS_CACHE_LOCK:
+                cached = _ALLOWED_KEYS_CACHE.get(cache_key)
+                if cached is not None and now_mono < cached[0]:
+                    return cached[1]
+
+        allowed: set[str] = set(normalized_probs)
+        if normalized_sub is not None:
+            allowed.add(normalized_sub)
+
+        store = self._get_store()
+        if store is not None:
+            if normalized_sub is not None:
+                parsed_sub = self._parse_usage_key(normalized_sub)
+                if parsed_sub is not None:
+                    course_key = getattr(parsed_sub, "course_key", None)
+                    try:
+                        with _draft_branch_context(store, course_key):
+                            seq = store.get_item(parsed_sub)
+                            if seq is not None:
+                                allowed.update(_collect_all_descendant_usage_keys(seq))
+                    except Exception:
+                        logger.debug(
+                            "Could not expand allowed keys for subsection %s.",
+                            normalized_sub,
+                            exc_info=True,
+                        )
+            else:
+                get_parent = getattr(store, "get_parent_location", None)
+                if callable(get_parent):
+                    for uk in normalized_probs:
+                        parsed_prob = self._parse_usage_key(uk)
+                        if parsed_prob is None:
+                            continue
+                        course_key = getattr(parsed_prob, "course_key", None)
+                        try:
+                            with _draft_branch_context(store, course_key):
+                                cur: Any = parsed_prob
+                                for _ in range(3):
+                                    parent = get_parent(cur)
+                                    if parent is None:
+                                        break
+                                    allowed.add(str(parent))
+                                    btype = str(
+                                        getattr(parent, "block_type", "")
+                                        or getattr(parent, "category", "")
+                                    )
+                                    if btype == "sequential" or "+type@sequential+" in str(parent):
+                                        break
+                                    cur = parent
+                        except Exception:
+                            logger.debug(
+                                "Could not expand ancestor keys for problem %s.",
+                                uk,
+                                exc_info=True,
+                            )
+
+        result = frozenset(allowed)
+        if use_cache:
+            with _ALLOWED_KEYS_CACHE_LOCK:
+                _ALLOWED_KEYS_CACHE[cache_key] = (
+                    time.monotonic() + _ALLOWED_KEYS_CACHE_TTL_SECONDS,
+                    result,
+                )
+        return result
 
     @staticmethod
     def _resolve_parent_display_name(

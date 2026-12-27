@@ -63,6 +63,14 @@ class ContestDeadlineResolverPort(Protocol):
         now: datetime | None = None,
     ) -> ActiveExamSessionDTO | None: ...
 
+    def activate_exam_session_for_subsection(
+        self,
+        user_id: int,
+        subsection_usage_key: str,
+        *,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...
+
 
 class ProblemConfigRepositoryPort(Protocol):
     def get_by_id(self, problem_id: int) -> ProblemConfigDTO | None: ...

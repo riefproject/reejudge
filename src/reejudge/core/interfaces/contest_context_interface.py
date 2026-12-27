@@ -35,6 +35,8 @@ class ActiveExamSessionDTO:
     allowed_problem_ids: frozenset[int]
     allowed_bank_problem_ids: frozenset[int]
     finished_at: datetime | None = None
+    bound_subsection_usage_key: str | None = None
+    allowed_problem_usage_keys: frozenset[str] = frozenset()
 
 
 class ContestContextResolverPort(Protocol):
@@ -77,5 +79,13 @@ class ContestContextResolverPort(Protocol):
         problem_id: int,
         *,
         contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> ActiveExamSessionDTO | None: ...
+
+    def activate_exam_session_for_subsection(
+        self,
+        user_id: int,
+        subsection_usage_key: str,
+        *,
         now: datetime | None = None,
     ) -> ActiveExamSessionDTO | None: ...
