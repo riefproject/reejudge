@@ -159,21 +159,20 @@ class ProblemConfigService:
                     )
         list_locks = getattr(resolver, "list_active_exam_bank_locks", None)
         if callable(list_locks) and config.bank_problem_id is not None:
-            for lock in list_locks(now=now):
-                if (
-                    config.bank_problem_id in lock.exam_bank_problem_ids
-                    and config.id not in lock.exam_problem_ids
-                ):
-                    raise ExamBankLockedError(
-                        "This problem shares a bank problem with an active exam "
-                        "and is temporarily locked.",
-                        details={
-                            "contest_id": lock.contest_id,
-                            "contest_title": lock.contest_title,
-                            "start_time": lock.start_time.isoformat(),
-                            "end_time": lock.end_time.isoformat(),
-                        },
-                    )
+            locks = tuple(list_locks(now=now))
+            if not any(config.id in lock.exam_problem_ids for lock in locks):
+                for lock in locks:
+                    if config.bank_problem_id in lock.exam_bank_problem_ids:
+                        raise ExamBankLockedError(
+                            "This problem shares a bank problem with an active exam "
+                            "and is temporarily locked.",
+                            details={
+                                "contest_id": lock.contest_id,
+                                "contest_title": lock.contest_title,
+                                "start_time": lock.start_time.isoformat(),
+                                "end_time": lock.end_time.isoformat(),
+                            },
+                        )
 
     def get_admin_config(self, problem_id: int) -> ProblemConfigDTO:
         config = self._repository.get_by_id(problem_id)

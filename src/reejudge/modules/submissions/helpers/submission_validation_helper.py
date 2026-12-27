@@ -148,13 +148,14 @@ def raise_if_exam_bank_locked(
     bank_problem_id: int | None,
     locks: Sequence[ActiveExamBankLockDTO],
 ) -> None:
-    if bank_problem_id is None:
+    if bank_problem_id is None or not locks:
+        return
+    # Active exam problems must not be cross-locked by another overlapping active exam
+    # that happens to share the same canonical bank problem.
+    if any(problem_id in lock.exam_problem_ids for lock in locks):
         return
     for lock in locks:
-        if (
-            bank_problem_id in lock.exam_bank_problem_ids
-            and problem_id not in lock.exam_problem_ids
-        ):
+        if bank_problem_id in lock.exam_bank_problem_ids:
             raise ExamBankLockedError(
                 "This problem shares a bank problem with an active exam and is temporarily locked.",
                 details={
@@ -180,11 +181,24 @@ def check_submission_exam_lock(
     ):
         return ("SESSION", _session_lock_details(session))
 
-    if bank_problem_id is not None:
+    if bank_problem_id is not None and locks:
+        matching_locks = [lock for lock in locks if problem_id in lock.exam_problem_ids]
+        if matching_locks:
+            for lock in matching_locks:
+                if sub_utc < to_utc(lock.start_time):
+                    return (
+                        "BANK",
+                        {
+                            "contest_id": lock.contest_id,
+                            "contest_title": lock.contest_title,
+                            "start_time": lock.start_time.isoformat(),
+                            "end_time": lock.end_time.isoformat(),
+                        },
+                    )
+            return None
+
         for lock in locks:
-            if bank_problem_id in lock.exam_bank_problem_ids and (
-                problem_id not in lock.exam_problem_ids or sub_utc < to_utc(lock.start_time)
-            ):
+            if bank_problem_id in lock.exam_bank_problem_ids:
                 return (
                     "BANK",
                     {
@@ -234,7 +248,7 @@ def resolve_exam_editor_since(
 ) -> datetime | None:
     if session is not None and problem_id in session.allowed_problem_ids:
         return session.started_at
-    for lock in locks:
-        if problem_id in lock.exam_problem_ids:
-            return lock.start_time
+    matching_starts = [lock.start_time for lock in locks if problem_id in lock.exam_problem_ids]
+    if matching_starts:
+        return max(matching_starts, key=to_utc)
     return None

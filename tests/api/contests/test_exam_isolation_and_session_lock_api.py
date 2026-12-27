@@ -240,9 +240,9 @@ def test_phase1_prestart_anti_leak_and_bank_problem_submission_isolation(
 
     # Prior submissions for the shared bank problem are hidden from My Submissions
     # and blocked on direct detail/status access!
-    my_subs = client_learner.get(
-        f"/api/reejudge/v1/courses/{course_id}/my-submissions/"
-    ).json()["results"]
+    my_subs = client_learner.get(f"/api/reejudge/v1/courses/{course_id}/my-submissions/").json()[
+        "results"
+    ]
     my_sub_ids = {item["submission_id"] for item in my_subs}
     assert sub_practice_old.id not in my_sub_ids
     assert sub_exam_pre.id not in my_sub_ids
@@ -358,7 +358,9 @@ def test_phase2_per_user_exam_focus_session_lock_409_isolation(
     # Before User A enters the exam, neither User A nor User B has an active session lock.
     assert client_a.get("/api/reejudge/v1/exam-sessions/active/").json()["active_session"] is None
     assert (
-        client_a.get(f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/").status_code
+        client_a.get(
+            f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/"
+        ).status_code
         == 200
     )
 
@@ -408,7 +410,9 @@ def test_phase2_per_user_exam_focus_session_lock_409_isolation(
     # User B (different user_id) is 100% UNAFFECTED!
     assert client_b.get("/api/reejudge/v1/exam-sessions/active/").json()["active_session"] is None
     assert (
-        client_b.get(f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/").status_code
+        client_b.get(
+            f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/"
+        ).status_code
         == 200
     )
     assert (
@@ -424,7 +428,9 @@ def test_phase2_per_user_exam_focus_session_lock_409_isolation(
     assert fin.json()["finished_at"] is not None
     assert client_a.get("/api/reejudge/v1/exam-sessions/active/").json()["active_session"] is None
     assert (
-        client_a.get(f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/").status_code
+        client_a.get(
+            f"/api/reejudge/v1/problems/{p_other_same_course.id}/editor-state/"
+        ).status_code
         == 200
     )
     assert client_a.get(f"/api/reejudge/v1/submissions/{sub_a_old.id}/").status_code == 200
@@ -452,3 +458,137 @@ def test_phase2_per_user_exam_focus_session_lock_409_isolation(
         ).status_code
         == 202
     )
+
+
+@pytest.mark.django_db
+def test_overlapping_active_exams_sharing_bank_problem_do_not_cross_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = InMemoryStreamsBroker()
+    monkeypatch.setattr(
+        "reejudge.modules.submissions.services.submission_service.RedisStreamsBrokerClient",
+        lambda: broker,
+    )
+
+    staff = User.objects.create_user(username="staff_overlap", password="pw", is_staff=True)
+    learner = User.objects.create_user(username="learner_overlap", password="pw", is_staff=False)
+    course_id = "course-v1:Test+OVL101+2026_1"
+
+    p_practice, bundle = _create_linked_problem(course_id=course_id, slug="ovl-practice")
+    bank = p_practice.bank_problem
+    p_midterm, _ = _create_linked_problem(course_id=course_id, slug="ovl-midterm", bank=bank)
+    p_final, _ = _create_linked_problem(course_id=course_id, slug="ovl-final", bank=bank)
+
+    now = utc_now()
+    sub_practice_old = _create_submission(
+        problem=p_practice,
+        bundle=bundle,
+        user_id=learner.id,
+        job_id="ovl-practice-old",
+        submitted_at=now - timedelta(days=1),
+    )
+    sub_midterm_pre_exam = _create_submission(
+        problem=p_midterm,
+        bundle=bundle,
+        user_id=learner.id,
+        job_id="ovl-midterm-pre",
+        submitted_at=now - timedelta(hours=3),
+    )
+
+    client_staff = APIClient()
+    client_staff.force_authenticate(user=staff)
+    client_learner = APIClient()
+    client_learner.force_authenticate(user=learner)
+
+    c_final = client_staff.post(
+        f"/api/reejudge/v1/admin/courses/{course_id}/contests/",
+        {
+            "title": "Final Exam",
+            "style": ScoringStyle.ICPC.value,
+            "start_time": (now - timedelta(hours=12)).isoformat(),
+            "end_time": (now + timedelta(days=3)).isoformat(),
+            "enforce_exam_window": True,
+            "isolate_exam_session": False,
+            "scoreboard_visibility": ScoreboardVisibility.PUBLIC.value,
+            "problems": [{"problem_id": p_final.id, "alias": "A", "sort_order": 0}],
+        },
+        format="json",
+    )
+    assert c_final.status_code == 201
+    final_contest_id = c_final.json()["id"]
+
+    c_midterm = client_staff.post(
+        f"/api/reejudge/v1/admin/courses/{course_id}/contests/",
+        {
+            "title": "Midterm Exam",
+            "style": ScoringStyle.ICPC.value,
+            "start_time": (now - timedelta(minutes=30)).isoformat(),
+            "end_time": (now + timedelta(hours=2)).isoformat(),
+            "enforce_exam_window": True,
+            "isolate_exam_session": False,
+            "scoreboard_visibility": ScoreboardVisibility.PUBLIC.value,
+            "problems": [{"problem_id": p_midterm.id, "alias": "A", "sort_order": 0}],
+        },
+        format="json",
+    )
+    assert c_midterm.status_code == 201
+    midterm_contest_id = c_midterm.json()["id"]
+
+    # Both active overlapping exams must be accessible (not mutually deadlocked).
+    for prob, cid in ((p_midterm, midterm_contest_id), (p_final, final_contest_id)):
+        es = client_learner.get(
+            f"/api/reejudge/v1/problems/{prob.id}/editor-state/?contest_id={cid}"
+        )
+        assert es.status_code == 200, f"Expected 200 for exam problem {prob.id}, got {es.data}"
+        assert es.json()["default_source_origin"] == "EMPTY"
+
+        samples = client_learner.get(f"/api/reejudge/v1/problems/{prob.id}/samples/")
+        assert samples.status_code == 200
+
+        by_key = client_learner.get(
+            f"/api/reejudge/v1/problems/by-usage-key/?usage_key={quote(prob.usage_key, safe='')}"
+        )
+        assert by_key.status_code == 200
+
+    # Learner can submit during Midterm Exam and view that new submission immediately.
+    new_sub_resp = client_learner.post(
+        f"/api/reejudge/v1/problems/{p_midterm.id}/submissions/",
+        {"language": "CPP20", "source_code": "int main() { return 42; }\n"},
+        format="json",
+    )
+    assert new_sub_resp.status_code == 202
+    new_sub_id = new_sub_resp.json()["submission_id"]
+
+    detail_new = client_learner.get(f"/api/reejudge/v1/submissions/{new_sub_id}/")
+    assert detail_new.status_code == 200
+
+    midterm_history = client_learner.get(
+        f"/api/reejudge/v1/problems/{p_midterm.id}/submissions/"
+    ).json()["results"]
+    midterm_ids = [item["submission_id"] for item in midterm_history]
+    assert new_sub_id in midterm_ids
+    assert sub_midterm_pre_exam.id not in midterm_ids
+
+    course_history = client_learner.get(
+        f"/api/reejudge/v1/courses/{course_id}/my-submissions/"
+    ).json()["results"]
+    course_ids = [item["submission_id"] for item in course_history]
+    assert new_sub_id in course_ids
+    assert sub_practice_old.id not in course_ids
+    assert sub_midterm_pre_exam.id not in course_ids
+
+    # Pre-exam submission on Midterm and old submission on Practice remain locked.
+    for locked_sub in (sub_practice_old, sub_midterm_pre_exam):
+        resp = client_learner.get(f"/api/reejudge/v1/submissions/{locked_sub.id}/")
+        assert resp.status_code == 403
+        assert resp.json()["error"]["code"] == "EXAM_SUBMISSION_LOCKED"
+
+    # Non-exam practice unit sharing the same bank problem remains 403 EXAM_BANK_LOCKED.
+    for practice_url in (
+        f"/api/reejudge/v1/problems/{p_practice.id}/editor-state/",
+        f"/api/reejudge/v1/problems/{p_practice.id}/samples/",
+        f"/api/reejudge/v1/problems/by-usage-key/?usage_key={quote(p_practice.usage_key, safe='')}",
+    ):
+        resp = client_learner.get(practice_url)
+        assert resp.status_code == 403
+        assert resp.json()["error"]["code"] == "EXAM_BANK_LOCKED"
