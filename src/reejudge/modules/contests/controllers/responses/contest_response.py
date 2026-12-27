@@ -11,6 +11,8 @@ class ContestProblemItemResponseSerializer(serializers.Serializer):
     problem_title = serializers.CharField(required=False, allow_blank=True, default="")
     chapter = serializers.CharField(required=False, allow_blank=True, default="")
     subchapter = serializers.CharField(required=False, allow_blank=True, default="")
+    grading_type = serializers.CharField(required=False, default="BATCH")
+    allow_custom_run = serializers.BooleanField(required=False, default=True)
 
 
 class ContestResponseSerializer(serializers.Serializer):
@@ -32,6 +34,14 @@ class ContestResponseSerializer(serializers.Serializer):
     bound_subsection_usage_key = serializers.CharField(allow_null=True, required=False)
     enforce_exam_window = serializers.BooleanField(default=False)
     isolate_exam_session = serializers.BooleanField(default=False)
+    strict_tab_focus = serializers.BooleanField(default=False)
+    max_tab_switches = serializers.IntegerField(default=3)
+    tab_switch_grace_seconds = serializers.IntegerField(default=5)
+    allow_custom_run_override = serializers.BooleanField(
+        allow_null=True,
+        required=False,
+        default=None,
+    )
     scoreboard_visibility = serializers.CharField(default="PUBLIC")
     is_active = serializers.BooleanField()
     created_at = serializers.DateTimeField()
@@ -123,6 +133,15 @@ class ActiveExamSessionResponseSerializer(serializers.Serializer):
     ends_at = serializers.DateTimeField()
     finished_at = serializers.DateTimeField(allow_null=True)
     allowed_problem_ids = serializers.ListField(child=serializers.IntegerField())
+    strict_tab_focus = serializers.BooleanField(default=False)
+    max_tab_switches = serializers.IntegerField(default=3)
+    tab_switch_grace_seconds = serializers.IntegerField(default=5)
+    tab_violation_count = serializers.IntegerField(default=0)
+    remaining_tab_switches = serializers.IntegerField(default=3)
+    last_violation_at = serializers.DateTimeField(allow_null=True, default=None)
+    finish_reason = serializers.CharField(allow_blank=True, default="")
+    auto_finished = serializers.BooleanField(default=False)
+    violation_recorded = serializers.BooleanField(required=False, default=False)
 
 
 class ActiveExamSessionEnvelopeResponseSerializer(serializers.Serializer):
@@ -131,3 +150,26 @@ class ActiveExamSessionEnvelopeResponseSerializer(serializers.Serializer):
 
 class ExamSessionReleaseResponseSerializer(serializers.Serializer):
     released = serializers.BooleanField()
+
+
+class AdminExamSessionItemResponseSerializer(serializers.Serializer):
+    contest_id = serializers.IntegerField()
+    contest_title = serializers.CharField()
+    course_id = serializers.CharField()
+    user_id = serializers.IntegerField()
+    username = serializers.CharField(allow_blank=True, default="")
+    participant_name = serializers.CharField(allow_blank=True, default="")
+    started_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    finished_at = serializers.DateTimeField(allow_null=True)
+    strict_tab_focus = serializers.BooleanField(default=False)
+    max_tab_switches = serializers.IntegerField(default=3)
+    tab_switch_grace_seconds = serializers.IntegerField(default=5)
+    tab_violation_count = serializers.IntegerField(default=0)
+    remaining_tab_switches = serializers.IntegerField(default=3)
+    last_violation_at = serializers.DateTimeField(allow_null=True, default=None)
+    finish_reason = serializers.CharField(allow_blank=True, default="")
+
+
+class AdminExamSessionListResponseSerializer(serializers.Serializer):
+    results = AdminExamSessionItemResponseSerializer(many=True)

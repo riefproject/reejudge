@@ -32,6 +32,15 @@ class ContestDeadlineResolverPort(Protocol):
         now: datetime | None = None,
     ) -> tuple[str, ...] | None: ...
 
+    def get_effective_allow_custom_run(
+        self,
+        problem_id: int,
+        *,
+        user_id: int | None = None,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> bool | None: ...
+
     def get_exam_window_block(
         self,
         problem_id: int,

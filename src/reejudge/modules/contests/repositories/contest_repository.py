@@ -41,6 +41,8 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
             problem_title=entry.problem.title or entry.problem.slug,
             chapter=entry.problem.chapter,
             subchapter=entry.problem.subchapter,
+            grading_type=entry.problem.grading_type,
+            allow_custom_run=bool(entry.problem.allow_custom_run),
         )
         for entry in entries
     )
@@ -59,6 +61,10 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
         bound_subsection_usage_key=contest.bound_subsection_usage_key,
         enforce_exam_window=contest.enforce_exam_window,
         isolate_exam_session=contest.isolate_exam_session,
+        strict_tab_focus=contest.strict_tab_focus,
+        max_tab_switches=contest.max_tab_switches,
+        tab_switch_grace_seconds=contest.tab_switch_grace_seconds,
+        allow_custom_run_override=contest.allow_custom_run_override,
         scoreboard_visibility=contest.scoreboard_visibility,
         is_active=contest.is_active,
         created_at=contest.created_at,
@@ -108,6 +114,10 @@ class ContestRepository:
                 bound_subsection_usage_key=dto.bound_subsection_usage_key or None,
                 enforce_exam_window=bool(dto.enforce_exam_window),
                 isolate_exam_session=bool(dto.isolate_exam_session),
+                strict_tab_focus=bool(dto.strict_tab_focus),
+                max_tab_switches=int(dto.max_tab_switches),
+                tab_switch_grace_seconds=int(dto.tab_switch_grace_seconds),
+                allow_custom_run_override=dto.allow_custom_run_override,
                 scoreboard_visibility=dto.scoreboard_visibility,
                 is_active=dto.is_active,
             )
@@ -134,6 +144,10 @@ class ContestRepository:
                 "bound_subsection_usage_key",
                 "enforce_exam_window",
                 "isolate_exam_session",
+                "strict_tab_focus",
+                "max_tab_switches",
+                "tab_switch_grace_seconds",
+                "allow_custom_run_override",
                 "scoreboard_visibility",
                 "is_active",
             ):
@@ -308,6 +322,66 @@ class ContestDeadlineResolver:
                 for entry in virtual_entries:
                     if entry.contest.allowed_languages:
                         return tuple(entry.contest.allowed_languages)
+        return None
+
+    def get_effective_allow_custom_run(
+        self,
+        problem_id: int,
+        *,
+        user_id: int | None = None,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> bool | None:
+        if contest_id is not None:
+            entry = (
+                ContestProblem.objects.for_problem(problem_id)
+                .filter(contest_id=contest_id, contest__is_active=True)
+                .select_related("contest")
+                .first()
+            )
+            if entry is not None and entry.contest.allow_custom_run_override is not None:
+                return bool(entry.contest.allow_custom_run_override)
+            return None
+
+        current_time = now or utc_now()
+        active_entries = list(
+            ContestProblem.objects.for_problem(problem_id)
+            .filter(
+                contest__is_active=True,
+                contest__start_time__lte=current_time,
+                contest__end_time__gte=current_time,
+            )
+            .select_related("contest")
+            .order_by(
+                "-contest__strict_tab_focus",
+                "-contest__enforce_exam_window",
+                "contest__end_time",
+                "contest_id",
+            )
+        )
+        for entry in active_entries:
+            if entry.contest.allow_custom_run_override is not None:
+                return bool(entry.contest.allow_custom_run_override)
+
+        if user_id is not None:
+            virtual_contest_ids = list(
+                ContestVirtualSession.objects.filter(
+                    user_id=user_id,
+                    started_at__lte=current_time,
+                    ends_at__gte=current_time,
+                    contest__is_active=True,
+                ).values_list("contest_id", flat=True)
+            )
+            if virtual_contest_ids:
+                virtual_entries = list(
+                    ContestProblem.objects.for_problem(problem_id)
+                    .filter(contest_id__in=virtual_contest_ids)
+                    .select_related("contest")
+                    .order_by("contest__end_time", "contest_id")
+                )
+                for entry in virtual_entries:
+                    if entry.contest.allow_custom_run_override is not None:
+                        return bool(entry.contest.allow_custom_run_override)
         return None
 
     def get_exam_window_block(
@@ -572,6 +646,7 @@ class ContestDeadlineResolver:
         user_id: int,
         *,
         now: datetime | None = None,
+        reason: str = "MANUAL",
     ) -> ActiveExamSessionDTO | None:
         current_time = now or utc_now()
         session = (
@@ -584,8 +659,62 @@ class ContestDeadlineResolver:
             return None
         if session.finished_at is None:
             session.finished_at = current_time
-            session.save(update_fields=["finished_at"])
+            session.finish_reason = reason
+            session.save(update_fields=["finished_at", "finish_reason"])
         return _to_active_exam_session_dto(session)
+
+    def record_tab_violation(
+        self,
+        contest_id: int,
+        user_id: int,
+        *,
+        now: datetime | None = None,
+        dedupe_seconds: int = 2,
+    ) -> tuple[ActiveExamSessionDTO | None, bool]:
+        current_time = to_utc(now or utc_now())
+        was_recorded = False
+        with transaction.atomic():
+            session = (
+                ContestExamSession.objects.select_for_update()
+                .select_related("contest")
+                .filter(contest_id=contest_id, user_id=user_id)
+                .first()
+            )
+            if session is None:
+                return (None, False)
+            if session.finished_at is None:
+                is_duplicate = (
+                    session.last_violation_at is not None
+                    and (current_time - to_utc(session.last_violation_at)).total_seconds()
+                    < dedupe_seconds
+                )
+                if not is_duplicate:
+                    session.tab_violation_count = int(session.tab_violation_count) + 1
+                    session.last_violation_at = current_time
+                    update_fields = ["tab_violation_count", "last_violation_at"]
+                    if session.tab_violation_count >= int(session.contest.max_tab_switches):
+                        session.finished_at = current_time
+                        session.finish_reason = "TAB_VIOLATION"
+                        update_fields.extend(["finished_at", "finish_reason"])
+                    session.save(update_fields=update_fields)
+                    was_recorded = True
+            session_id = session.id
+
+        reloaded = (
+            ContestExamSession.objects.select_related("contest")
+            .prefetch_related("contest__contest_problems__problem")
+            .get(id=session_id)
+        )
+        return (_to_active_exam_session_dto(reloaded), was_recorded)
+
+    def list_exam_sessions_for_contest(self, contest_id: int) -> list[ActiveExamSessionDTO]:
+        sessions = (
+            ContestExamSession.objects.select_related("contest")
+            .prefetch_related("contest__contest_problems__problem")
+            .filter(contest_id=contest_id)
+            .order_by("-started_at", "-id")
+        )
+        return [_to_active_exam_session_dto(s) for s in sessions]
 
     def release_exam_session(self, contest_id: int, user_id: int) -> bool:
         deleted, _ = ContestExamSession.objects.filter(
@@ -629,6 +758,12 @@ def _to_active_exam_session_dto(session: ContestExamSession) -> ActiveExamSessio
         finished_at=session.finished_at,
         bound_subsection_usage_key=contest.bound_subsection_usage_key,
         allowed_problem_usage_keys=frozenset(usage_keys),
+        strict_tab_focus=bool(contest.strict_tab_focus),
+        max_tab_switches=int(contest.max_tab_switches),
+        tab_switch_grace_seconds=int(contest.tab_switch_grace_seconds),
+        tab_violation_count=int(session.tab_violation_count),
+        last_violation_at=session.last_violation_at,
+        finish_reason=str(session.finish_reason or ""),
     )
 
 

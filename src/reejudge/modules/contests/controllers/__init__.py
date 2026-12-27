@@ -3,6 +3,7 @@ from __future__ import annotations
 from reejudge.modules.contests.controllers.admin_contest_controller import (
     AdminContestDetailController,
     AdminContestExamSessionReleaseController,
+    AdminContestExamSessionsListController,
     AdminContestLeaderboardExportController,
     AdminContestSyncSubsectionController,
     AdminContestUnfreezeController,
@@ -18,6 +19,7 @@ from reejudge.modules.contests.controllers.clarification_controller import (
 from reejudge.modules.contests.controllers.contest_controller import (
     ActiveExamSessionController,
     ContestExamSessionFinishController,
+    ContestExamSessionTabViolationController,
     ContestLeaderboardController,
     ContestVirtualMeController,
     ContestVirtualStartController,
@@ -31,6 +33,7 @@ __all__ = [
     "AdminContestClarificationsController",
     "AdminContestDetailController",
     "AdminContestExamSessionReleaseController",
+    "AdminContestExamSessionsListController",
     "AdminContestLeaderboardExportController",
     "AdminContestSyncSubsectionController",
     "AdminContestUnfreezeController",
@@ -38,6 +41,7 @@ __all__ = [
     "AdminCourseSubsectionsController",
     "ContestClarificationsController",
     "ContestExamSessionFinishController",
+    "ContestExamSessionTabViolationController",
     "ContestLeaderboardController",
     "ContestVirtualMeController",
     "ContestVirtualStartController",

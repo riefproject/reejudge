@@ -24,6 +24,7 @@ from reejudge.modules.contests.dtos.contest_dto import (
     ContestProblemEntryInputDTO,
     CourseSubsectionSummaryDTO,
     CreateContestInputDTO,
+    ExamSessionAdminItemDTO,
     LeaderboardDTO,
     UpdateContestInputDTO,
 )
@@ -184,6 +185,10 @@ class ContestService:
             if dto.isolate_exam_session is not None
             else enforce_exam_window
         )
+        strict_tab_focus = bool(dto.strict_tab_focus)
+        allow_custom_run_override = dto.allow_custom_run_override
+        if strict_tab_focus and allow_custom_run_override is None:
+            allow_custom_run_override = True
         _validate_contest_params(
             style=dto.style,
             start_time=start_time,
@@ -194,6 +199,9 @@ class ContestService:
             scoreboard_visibility=dto.scoreboard_visibility,
             enforce_exam_window=enforce_exam_window,
             isolate_exam_session=isolate_exam_session,
+            strict_tab_focus=strict_tab_focus,
+            max_tab_switches=dto.max_tab_switches,
+            tab_switch_grace_seconds=dto.tab_switch_grace_seconds,
             allow_virtual=dto.allow_virtual,
         )
 
@@ -213,6 +221,8 @@ class ContestService:
             bound_subsection_usage_key=bound_key,
             enforce_exam_window=enforce_exam_window,
             isolate_exam_session=isolate_exam_session,
+            strict_tab_focus=strict_tab_focus,
+            allow_custom_run_override=allow_custom_run_override,
             problems=problems,
         )
         created = self._contest_repo.create_contest(resolved_dto)
@@ -272,6 +282,27 @@ class ContestService:
                 else (True if newly_bound else current.isolate_exam_session)
             )
         )
+        strict_tab_focus = (
+            dto.strict_tab_focus
+            if is_set(dto.strict_tab_focus)
+            else (False if not isolate_exam_session else current.strict_tab_focus)
+        )
+        max_tab_switches = (
+            dto.max_tab_switches if is_set(dto.max_tab_switches) else current.max_tab_switches
+        )
+        tab_switch_grace_seconds = (
+            dto.tab_switch_grace_seconds
+            if is_set(dto.tab_switch_grace_seconds)
+            else current.tab_switch_grace_seconds
+        )
+        strict_newly_enabled = strict_tab_focus and not current.strict_tab_focus
+        allow_custom_run_override_update: object = dto.allow_custom_run_override
+        if (
+            strict_newly_enabled
+            and not is_set(dto.allow_custom_run_override)
+            and current.allow_custom_run_override is None
+        ):
+            allow_custom_run_override_update = True
         allow_virtual = (
             dto.allow_virtual
             if is_set(dto.allow_virtual)
@@ -288,6 +319,9 @@ class ContestService:
             scoreboard_visibility=scoreboard_visibility,
             enforce_exam_window=enforce_exam_window,
             isolate_exam_session=isolate_exam_session,
+            strict_tab_focus=strict_tab_focus,
+            max_tab_switches=max_tab_switches,
+            tab_switch_grace_seconds=tab_switch_grace_seconds,
             allow_virtual=allow_virtual,
         )
 
@@ -307,9 +341,7 @@ class ContestService:
                 bound_key if is_set(dto.bound_subsection_usage_key) else UNSET
             ),
             enforce_exam_window=(
-                enforce_exam_window
-                if is_set(dto.enforce_exam_window) or newly_bound
-                else UNSET
+                enforce_exam_window if is_set(dto.enforce_exam_window) or newly_bound else UNSET
             ),
             isolate_exam_session=(
                 isolate_exam_session
@@ -318,6 +350,13 @@ class ContestService:
                 or (not enforce_exam_window and current.isolate_exam_session)
                 else UNSET
             ),
+            strict_tab_focus=(
+                strict_tab_focus
+                if is_set(dto.strict_tab_focus)
+                or (not isolate_exam_session and current.strict_tab_focus)
+                else UNSET
+            ),
+            allow_custom_run_override=allow_custom_run_override_update,  # type: ignore[arg-type]
             allow_virtual=(
                 allow_virtual
                 if is_set(dto.allow_virtual) or (newly_bound and enforce_exam_window)
@@ -331,10 +370,9 @@ class ContestService:
                 "Contest not found.",
                 details={"contest_id": contest_id},
             )
-        schedule_changed = (
-            to_utc(updated.start_time) != to_utc(current.start_time)
-            or to_utc(updated.end_time) != to_utc(current.end_time)
-        )
+        schedule_changed = to_utc(updated.start_time) != to_utc(current.start_time) or to_utc(
+            updated.end_time
+        ) != to_utc(current.end_time)
         if updated.bound_subsection_usage_key and (
             schedule_changed
             or (
@@ -468,6 +506,88 @@ class ContestService:
                 )
         return session
 
+    def record_my_tab_violation(
+        self,
+        *,
+        course_id: str,
+        contest_id: int,
+        user_id: int,
+        now: datetime | None = None,
+    ) -> tuple[ActiveExamSessionDTO, bool]:
+        contest = self._require_course_contest(course_id, contest_id)
+        if not contest.strict_tab_focus:
+            raise InvalidPayloadError(
+                "Strict tab focus is not enabled for this contest.",
+                details={"contest_id": contest.id},
+            )
+        current_time = to_utc(now or utc_now())
+        resolver = ContestDeadlineResolver()
+        session, recorded = resolver.record_tab_violation(
+            contest.id,
+            user_id,
+            now=current_time,
+        )
+        if session is None:
+            if not (to_utc(contest.start_time) <= current_time <= to_utc(contest.end_time)):
+                raise InvalidPayloadError(
+                    "No active exam session for this contest.",
+                    details={"contest_id": contest.id},
+                )
+            if contest.problems:
+                resolver.activate_or_get_exam_session(
+                    user_id,
+                    contest.problems[0].problem_id,
+                    contest_id=contest.id,
+                    now=current_time,
+                )
+            elif contest.bound_subsection_usage_key:
+                resolver.activate_exam_session_for_subsection(
+                    user_id,
+                    contest.bound_subsection_usage_key,
+                    now=current_time,
+                )
+            session, recorded = resolver.record_tab_violation(
+                contest.id,
+                user_id,
+                now=current_time,
+            )
+            if session is None:
+                raise ResourceNotFoundError(
+                    "Exam session not found for current user.",
+                    details={"contest_id": contest.id},
+                )
+        return (session, recorded)
+
+    def list_contest_exam_sessions(self, contest_id: int) -> list[ExamSessionAdminItemDTO]:
+        self.get_contest(contest_id)
+        sessions = ContestDeadlineResolver().list_exam_sessions_for_contest(contest_id)
+        identities = self._contest_repo.resolve_participant_identities(
+            {s.user_id for s in sessions}
+        )
+        items: list[ExamSessionAdminItemDTO] = []
+        for s in sessions:
+            username, display_name = identities.get(s.user_id, ("", ""))
+            items.append(
+                ExamSessionAdminItemDTO(
+                    contest_id=s.contest_id,
+                    contest_title=s.contest_title,
+                    course_id=s.course_id,
+                    user_id=s.user_id,
+                    username=username,
+                    participant_name=display_name,
+                    started_at=s.started_at,
+                    ends_at=s.ends_at,
+                    finished_at=s.finished_at,
+                    strict_tab_focus=s.strict_tab_focus,
+                    max_tab_switches=s.max_tab_switches,
+                    tab_switch_grace_seconds=s.tab_switch_grace_seconds,
+                    tab_violation_count=s.tab_violation_count,
+                    last_violation_at=s.last_violation_at,
+                    finish_reason=s.finish_reason,
+                )
+            )
+        return items
+
     def release_user_exam_session(
         self,
         *,
@@ -490,8 +610,10 @@ class ContestService:
         contest = self._require_course_contest(course_id, contest_id)
         current_time = now or utc_now()
 
-        if not is_staff and contest.enforce_exam_window and to_utc(current_time) < to_utc(
-            contest.start_time
+        if (
+            not is_staff
+            and contest.enforce_exam_window
+            and to_utc(current_time) < to_utc(contest.start_time)
         ):
             raise ContestNotStartedError(
                 "This exam contest has not started yet.",
@@ -821,6 +943,9 @@ def _validate_contest_params(
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value,
     enforce_exam_window: bool = False,
     isolate_exam_session: bool = False,
+    strict_tab_focus: bool = False,
+    max_tab_switches: int = 3,
+    tab_switch_grace_seconds: int = 5,
     allow_virtual: bool = False,
 ) -> None:
     if style not in _VALID_STYLES:
@@ -842,6 +967,21 @@ def _validate_contest_params(
         raise InvalidPayloadError(
             "isolate_exam_session requires enforce_exam_window to be enabled.",
             details={"isolate_exam_session": True, "enforce_exam_window": False},
+        )
+    if strict_tab_focus and not isolate_exam_session:
+        raise InvalidPayloadError(
+            "strict_tab_focus requires isolate_exam_session to be enabled.",
+            details={"strict_tab_focus": True, "isolate_exam_session": False},
+        )
+    if not (1 <= max_tab_switches <= 10):
+        raise InvalidPayloadError(
+            "max_tab_switches must be between 1 and 10.",
+            details={"field": "max_tab_switches", "value": max_tab_switches},
+        )
+    if not (3 <= tab_switch_grace_seconds <= 30):
+        raise InvalidPayloadError(
+            "tab_switch_grace_seconds must be between 3 and 30.",
+            details={"field": "tab_switch_grace_seconds", "value": tab_switch_grace_seconds},
         )
     if end_time <= start_time:
         raise InvalidPayloadError("Contest end_time must be after start_time.")

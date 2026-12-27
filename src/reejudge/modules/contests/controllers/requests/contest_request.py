@@ -68,6 +68,38 @@ class CreateContestRequestSerializer(serializers.Serializer):
             "the participant enters the exam, until the exam ends or they finish."
         ),
     )
+    strict_tab_focus = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text=(
+            "When true (requires isolate_exam_session=true), enables browser tab-switch "
+            "monitoring with server-side strike counting and automatic exam finish."
+        ),
+    )
+    max_tab_switches = serializers.IntegerField(
+        min_value=1,
+        max_value=10,
+        required=False,
+        default=3,
+        help_text="Allowed tab-switch violations before automatic exam finish (1-10).",
+    )
+    tab_switch_grace_seconds = serializers.IntegerField(
+        min_value=3,
+        max_value=30,
+        required=False,
+        default=5,
+        help_text="Grace window in seconds before a tab blur counts as a violation (3-30).",
+    )
+    allow_custom_run_override = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=(
+            "Optional contest-level Custom Run override for BATCH, FUNCTIONAL, and INTERACTIVE "
+            "problems (OUTPUT_ONLY always stays disabled). Defaults to true when "
+            "strict_tab_focus=true and omitted; null inherits per-problem allow_custom_run."
+        ),
+    )
     scoreboard_visibility = serializers.ChoiceField(
         choices=[v.value for v in ScoreboardVisibility],
         required=False,
@@ -110,6 +142,10 @@ class CreateContestRequestSerializer(serializers.Serializer):
             bound_subsection_usage_key=bound_subsection,
             enforce_exam_window=data.get("enforce_exam_window"),
             isolate_exam_session=data.get("isolate_exam_session"),
+            strict_tab_focus=bool(data.get("strict_tab_focus", False)),
+            max_tab_switches=int(data.get("max_tab_switches", 3)),
+            tab_switch_grace_seconds=int(data.get("tab_switch_grace_seconds", 5)),
+            allow_custom_run_override=data.get("allow_custom_run_override"),
             scoreboard_visibility=str(
                 data.get("scoreboard_visibility", ScoreboardVisibility.PUBLIC.value)
             ),
@@ -147,6 +183,10 @@ class UpdateContestRequestSerializer(serializers.Serializer):
     )
     enforce_exam_window = serializers.BooleanField(required=False)
     isolate_exam_session = serializers.BooleanField(required=False)
+    strict_tab_focus = serializers.BooleanField(required=False)
+    max_tab_switches = serializers.IntegerField(min_value=1, max_value=10, required=False)
+    tab_switch_grace_seconds = serializers.IntegerField(min_value=3, max_value=30, required=False)
+    allow_custom_run_override = serializers.BooleanField(required=False, allow_null=True)
     scoreboard_visibility = serializers.ChoiceField(
         choices=[v.value for v in ScoreboardVisibility],
         required=False,
@@ -188,6 +228,10 @@ class UpdateContestRequestSerializer(serializers.Serializer):
             bound_subsection_usage_key=bound_sub_val,  # type: ignore[arg-type]
             enforce_exam_window=data.get("enforce_exam_window", UNSET),
             isolate_exam_session=data.get("isolate_exam_session", UNSET),
+            strict_tab_focus=data.get("strict_tab_focus", UNSET),
+            max_tab_switches=data.get("max_tab_switches", UNSET),
+            tab_switch_grace_seconds=data.get("tab_switch_grace_seconds", UNSET),
+            allow_custom_run_override=data.get("allow_custom_run_override", UNSET),
             scoreboard_visibility=data.get("scoreboard_visibility", UNSET),
             is_active=data.get("is_active", UNSET),
             problems=problems_val,  # type: ignore[arg-type]

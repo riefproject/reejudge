@@ -7,6 +7,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
+from reejudge.core.errors.exceptions import InvalidPayloadError
 from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
     OpenEdxOrDjangoAccessAdapter,
@@ -27,7 +28,12 @@ from reejudge.modules.contests.controllers.samples import LEADERBOARD_RESPONSE_E
 from reejudge.modules.contests.services import ContestService
 
 
-def _serialize_exam_session(session: ActiveExamSessionDTO) -> dict[str, object]:
+def _serialize_exam_session(
+    session: ActiveExamSessionDTO,
+    *,
+    violation_recorded: bool = False,
+) -> dict[str, object]:
+    remaining = max(0, int(session.max_tab_switches) - int(session.tab_violation_count))
     return {
         "contest_id": session.contest_id,
         "contest_title": session.contest_title,
@@ -37,6 +43,16 @@ def _serialize_exam_session(session: ActiveExamSessionDTO) -> dict[str, object]:
         "ends_at": session.ends_at,
         "finished_at": session.finished_at,
         "allowed_problem_ids": sorted(session.allowed_problem_ids),
+        "strict_tab_focus": session.strict_tab_focus,
+        "max_tab_switches": session.max_tab_switches,
+        "tab_switch_grace_seconds": session.tab_switch_grace_seconds,
+        "tab_violation_count": session.tab_violation_count,
+        "remaining_tab_switches": remaining,
+        "last_violation_at": session.last_violation_at,
+        "finish_reason": session.finish_reason,
+        "auto_finished": session.finish_reason == "TAB_VIOLATION"
+        and session.finished_at is not None,
+        "violation_recorded": violation_recorded,
     }
 
 
@@ -217,5 +233,46 @@ class ContestExamSessionFinishController(BaseCourseContestController[ContestServ
         )
         return Response(
             ActiveExamSessionResponseSerializer(_serialize_exam_session(session)).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContestExamSessionTabViolationController(BaseCourseContestController[ContestService]):
+    service_class = ContestService
+    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+
+    @extend_schema(
+        tags=["Contests"],
+        summary="Record a strict tab-focus violation for the current user's active exam session",
+        description=(
+            "Atomically increments the caller's server-side tab_violation_count (deduplicated "
+            "within a 2-second window to prevent simultaneous blur/visibilitychange double "
+            "counts). When tab_violation_count reaches max_tab_switches, the exam session is "
+            "automatically finished with finish_reason=TAB_VIOLATION."
+        ),
+        request=None,
+        responses={
+            200: ActiveExamSessionResponseSerializer,
+            400: ErrorEnvelopeResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def post(self, request: Request, course_id: str, contest_id: int) -> Response:
+        if self.access_port.is_course_staff(request.user, course_id):
+            raise InvalidPayloadError(
+                "Staff accounts are exempt from strict tab-focus enforcement.",
+                details={"contest_id": contest_id},
+            )
+        session, recorded = self._service.record_my_tab_violation(
+            course_id=course_id,
+            contest_id=contest_id,
+            user_id=int(request.user.id),
+        )
+        return Response(
+            ActiveExamSessionResponseSerializer(
+                _serialize_exam_session(session, violation_recorded=recorded)
+            ).data,
             status=status.HTTP_200_OK,
         )

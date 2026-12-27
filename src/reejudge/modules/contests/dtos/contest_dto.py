@@ -24,6 +24,8 @@ class ContestProblemItemDTO:
     problem_title: str = ""
     chapter: str = ""
     subchapter: str = ""
+    grading_type: str = "BATCH"
+    allow_custom_run: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +47,10 @@ class ContestDTO:
     bound_subsection_usage_key: str | None = None
     enforce_exam_window: bool = False
     isolate_exam_session: bool = False
+    strict_tab_focus: bool = False
+    max_tab_switches: int = 3
+    tab_switch_grace_seconds: int = 5
+    allow_custom_run_override: bool | None = None
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
 
 
@@ -63,6 +69,10 @@ class CreateContestInputDTO:
     bound_subsection_usage_key: str | None = None
     enforce_exam_window: bool | None = None
     isolate_exam_session: bool | None = None
+    strict_tab_focus: bool = False
+    max_tab_switches: int = 3
+    tab_switch_grace_seconds: int = 5
+    allow_custom_run_override: bool | None = None
     scoreboard_visibility: str = ScoreboardVisibility.PUBLIC.value
     problems: tuple[ContestProblemEntryInputDTO, ...] = ()
     actor_user_id: int | None = None
@@ -82,9 +92,32 @@ class UpdateContestInputDTO:
     bound_subsection_usage_key: MaybeUnset[str | None] = UNSET
     enforce_exam_window: MaybeUnset[bool] = UNSET
     isolate_exam_session: MaybeUnset[bool] = UNSET
+    strict_tab_focus: MaybeUnset[bool] = UNSET
+    max_tab_switches: MaybeUnset[int] = UNSET
+    tab_switch_grace_seconds: MaybeUnset[int] = UNSET
+    allow_custom_run_override: MaybeUnset[bool | None] = UNSET
     scoreboard_visibility: MaybeUnset[str] = UNSET
     problems: MaybeUnset[tuple[ContestProblemEntryInputDTO, ...]] = UNSET
     actor_user_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExamSessionAdminItemDTO:
+    contest_id: int
+    contest_title: str
+    course_id: str
+    user_id: int
+    username: str
+    participant_name: str
+    started_at: datetime
+    ends_at: datetime
+    finished_at: datetime | None
+    strict_tab_focus: bool
+    max_tab_switches: int
+    tab_switch_grace_seconds: int
+    tab_violation_count: int
+    last_violation_at: datetime | None
+    finish_reason: str
 
 
 @dataclass(frozen=True, slots=True)

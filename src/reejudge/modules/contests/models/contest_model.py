@@ -30,6 +30,10 @@ class Contest(models.Model):
     )
     enforce_exam_window = models.BooleanField(default=False)
     isolate_exam_session = models.BooleanField(default=False)
+    strict_tab_focus = models.BooleanField(default=False)
+    max_tab_switches = models.PositiveSmallIntegerField(default=3)
+    tab_switch_grace_seconds = models.PositiveSmallIntegerField(default=5)
+    allow_custom_run_override = models.BooleanField(null=True, blank=True, default=None)
     scoreboard_visibility = models.CharField(
         max_length=16,
         choices=[(v.value, v.value) for v in ScoreboardVisibility],

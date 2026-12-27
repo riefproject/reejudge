@@ -100,10 +100,10 @@ class CustomRunService:
                 "Problem configuration not found.",
                 details={"problem_id": dto.problem_id},
             )
-        if not problem.allow_custom_run:
+        if problem.grading_type == ProblemGradingType.OUTPUT_ONLY.value:
             raise PermissionDeniedError(
-                "Custom run is disabled for this problem.",
-                details={"problem_id": dto.problem_id},
+                "Custom run is not supported for OUTPUT_ONLY problems.",
+                details={"problem_id": dto.problem_id, "grading_type": problem.grading_type},
             )
         now = utc_now()
         if not dto.is_staff:
@@ -114,6 +114,26 @@ class CustomRunService:
                 contest_id=dto.contest_id,
                 now=now,
                 allow_after_end=False,
+            )
+        effective_allow_custom_run = problem.allow_custom_run
+        get_custom_run = getattr(
+            self._contest_deadline_resolver,
+            "get_effective_allow_custom_run",
+            None,
+        )
+        if callable(get_custom_run):
+            override_custom = get_custom_run(
+                problem.id,
+                user_id=dto.user_id,
+                contest_id=dto.contest_id,
+                now=now,
+            )
+            if override_custom is not None:
+                effective_allow_custom_run = bool(override_custom)
+        if not effective_allow_custom_run:
+            raise PermissionDeniedError(
+                "Custom run is disabled for this problem.",
+                details={"problem_id": dto.problem_id},
             )
         effective_languages = problem.allowed_languages
         get_langs = getattr(

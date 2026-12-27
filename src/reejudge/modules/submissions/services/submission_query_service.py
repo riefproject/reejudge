@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from reejudge.core.contest_registry import get_contest_context_resolver
-from reejudge.core.enums import GradingStatus
+from reejudge.core.enums import GradingStatus, ProblemGradingType
 from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
 from reejudge.core.helpers.time_helper import utc_now
 from reejudge.modules.problems.helpers import (
@@ -446,6 +446,27 @@ class SubmissionQueryService:
                 user_id,
                 effective_languages,
             )
+        effective_allow_custom_run = (
+            False
+            if problem.grading_type == ProblemGradingType.OUTPUT_ONLY.value
+            else problem.allow_custom_run
+        )
+        if problem.grading_type != ProblemGradingType.OUTPUT_ONLY.value:
+            get_custom_run = getattr(
+                self._contest_deadline_resolver,
+                "get_effective_allow_custom_run",
+                None,
+            )
+            if callable(get_custom_run):
+                override_custom = get_custom_run(
+                    problem.id,
+                    user_id=user_id,
+                    contest_id=contest_id,
+                    now=now,
+                )
+                if override_custom is not None:
+                    effective_allow_custom_run = bool(override_custom)
+
         return resolve_editor_state(
             problem_id=problem.id,
             allowed_languages=effective_languages,
@@ -458,7 +479,7 @@ class SubmissionQueryService:
             statement_html=problem.statement_html,
             grading_type=problem.grading_type,
             has_active_bundle=problem.active_bundle_id is not None,
-            allow_custom_run=problem.allow_custom_run,
+            allow_custom_run=effective_allow_custom_run,
         )
 
     def resolve_course_id_for_problem(self, problem_id: int) -> str:

@@ -37,6 +37,12 @@ class ActiveExamSessionDTO:
     finished_at: datetime | None = None
     bound_subsection_usage_key: str | None = None
     allowed_problem_usage_keys: frozenset[str] = frozenset()
+    strict_tab_focus: bool = False
+    max_tab_switches: int = 3
+    tab_switch_grace_seconds: int = 5
+    tab_violation_count: int = 0
+    last_violation_at: datetime | None = None
+    finish_reason: str = ""
 
 
 class ContestContextResolverPort(Protocol):
@@ -50,6 +56,15 @@ class ContestContextResolverPort(Protocol):
         contest_id: int | None = None,
         now: datetime | None = None,
     ) -> tuple[str, ...] | None: ...
+
+    def get_effective_allow_custom_run(
+        self,
+        problem_id: int,
+        *,
+        user_id: int | None = None,
+        contest_id: int | None = None,
+        now: datetime | None = None,
+    ) -> bool | None: ...
 
     def get_exam_window_block(
         self,

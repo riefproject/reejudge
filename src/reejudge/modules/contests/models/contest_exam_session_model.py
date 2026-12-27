@@ -15,6 +15,9 @@ class ContestExamSession(models.Model):
     started_at = models.DateTimeField(default=utc_now)
     ends_at = models.DateTimeField()
     finished_at = models.DateTimeField(null=True, blank=True)
+    tab_violation_count = models.PositiveSmallIntegerField(default=0)
+    last_violation_at = models.DateTimeField(null=True, blank=True)
+    finish_reason = models.CharField(max_length=32, blank=True, default="")
     created_at = models.DateTimeField(default=utc_now)
 
     class Meta:

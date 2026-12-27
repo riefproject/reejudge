@@ -17,6 +17,7 @@ from reejudge.modules.contests.controllers.requests import (
     UpdateContestRequestSerializer,
 )
 from reejudge.modules.contests.controllers.responses import (
+    AdminExamSessionListResponseSerializer,
     ContestResponseSerializer,
     CourseSubsectionListResponseSerializer,
     ExamSessionReleaseResponseSerializer,
@@ -227,6 +228,55 @@ class AdminContestSyncSubsectionController(BaseAdminContestController[ContestSer
         del request
         contest = self._service.sync_bound_subsection(contest_id)
         return Response(ContestResponseSerializer(contest).data, status=status.HTTP_200_OK)
+
+
+class AdminContestExamSessionsListController(BaseAdminContestController[ContestService]):
+    service_class = ContestService
+
+    @extend_schema(
+        tags=["Admin Contests"],
+        summary="List participant exam sessions and tab-focus violations for a contest",
+        description=(
+            "Returns all recorded per-user exam sessions for this contest, including active "
+            "status, tab_violation_count, last_violation_at, and finish_reason."
+        ),
+        responses={
+            200: AdminExamSessionListResponseSerializer,
+            401: ErrorEnvelopeResponseSerializer,
+            403: ErrorEnvelopeResponseSerializer,
+            404: ErrorEnvelopeResponseSerializer,
+        },
+    )
+    def get(self, request: Request, contest_id: int) -> Response:
+        del request
+        sessions = self._service.list_contest_exam_sessions(contest_id)
+        rows = [
+            {
+                "contest_id": item.contest_id,
+                "contest_title": item.contest_title,
+                "course_id": item.course_id,
+                "user_id": item.user_id,
+                "username": item.username,
+                "participant_name": item.participant_name,
+                "started_at": item.started_at,
+                "ends_at": item.ends_at,
+                "finished_at": item.finished_at,
+                "strict_tab_focus": item.strict_tab_focus,
+                "max_tab_switches": item.max_tab_switches,
+                "tab_switch_grace_seconds": item.tab_switch_grace_seconds,
+                "tab_violation_count": item.tab_violation_count,
+                "remaining_tab_switches": max(
+                    0, int(item.max_tab_switches) - int(item.tab_violation_count)
+                ),
+                "last_violation_at": item.last_violation_at,
+                "finish_reason": item.finish_reason,
+            }
+            for item in sessions
+        ]
+        return Response(
+            AdminExamSessionListResponseSerializer({"results": rows}).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class AdminContestExamSessionReleaseController(BaseAdminContestController[ContestService]):

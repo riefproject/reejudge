@@ -9,6 +9,7 @@ from reejudge.modules.contests.controllers import (
     AdminContestClarificationsController,
     AdminContestDetailController,
     AdminContestExamSessionReleaseController,
+    AdminContestExamSessionsListController,
     AdminContestLeaderboardExportController,
     AdminContestSyncSubsectionController,
     AdminContestUnfreezeController,
@@ -16,6 +17,7 @@ from reejudge.modules.contests.controllers import (
     AdminCourseSubsectionsController,
     ContestClarificationsController,
     ContestExamSessionFinishController,
+    ContestExamSessionTabViolationController,
     ContestLeaderboardController,
     ContestVirtualMeController,
     ContestVirtualStartController,
@@ -42,6 +44,11 @@ urlpatterns = [
         "admin/contests/<int:contest_id>/sync-subsection/",
         AdminContestSyncSubsectionController.as_view(),
         name="reejudge-admin-contest-sync-subsection",
+    ),
+    path(
+        "admin/contests/<int:contest_id>/exam-sessions/",
+        AdminContestExamSessionsListController.as_view(),
+        name="reejudge-admin-contest-exam-sessions",
     ),
     path(
         "admin/contests/<int:contest_id>/exam-sessions/<int:user_id>/release/",
@@ -87,6 +94,11 @@ urlpatterns = [
         "courses/<str:course_id>/contests/<int:contest_id>/exam-session/finish/",
         ContestExamSessionFinishController.as_view(),
         name="reejudge-contest-exam-session-finish",
+    ),
+    path(
+        "courses/<str:course_id>/contests/<int:contest_id>/exam-session/tab-violation/",
+        ContestExamSessionTabViolationController.as_view(),
+        name="reejudge-contest-exam-session-tab-violation",
     ),
     path(
         "courses/<str:course_id>/contests/<int:contest_id>/clarifications/",

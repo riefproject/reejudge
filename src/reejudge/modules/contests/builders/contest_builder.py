@@ -13,7 +13,7 @@ class ContestQuerySet(models.QuerySet):
         return self.filter(is_active=True)
 
     def with_problems(self) -> Self:
-        return self.prefetch_related("contest_problems__problem")
+        return self.prefetch_related("contest_problems__problem__bank_problem")
 
 
 class ContestProblemQuerySet(models.QuerySet):
