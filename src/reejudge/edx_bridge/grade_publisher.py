@@ -57,14 +57,14 @@ def _default_send_score_published(**kwargs: object) -> object:
 
 
 def _default_emit_completion(user_id: int, course_id: str, usage_key: str) -> None:
+    del course_id
     from completion.models import BlockCompletion  # type: ignore[import-not-found]
-    from opaque_keys.edx.keys import CourseKey, UsageKey
+    from opaque_keys.edx.keys import UsageKey  # type: ignore[import-not-found]
 
     user = _default_load_user(user_id)
     BlockCompletion.objects.submit_completion(
         user=user,
         block_key=UsageKey.from_string(usage_key),
-        course_key=CourseKey.from_string(course_id),
         completion=1.0,
     )
 

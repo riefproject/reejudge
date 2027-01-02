@@ -343,6 +343,60 @@ def test_default_load_block_handles_inplace_bind_for_student(
     assert fake_block.bound_user_id == 42
 
 
+def test_default_emit_completion_calls_submit_completion_without_course_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    from reejudge.edx_bridge import grade_publisher
+
+    calls: list[dict[str, object]] = []
+
+    class _FakeUsageKey:
+        def __init__(self, raw: str) -> None:
+            self.raw = raw
+
+        @classmethod
+        def from_string(cls, raw: str) -> _FakeUsageKey:
+            return cls(raw)
+
+    class _FakeManager:
+        def submit_completion(self, **kwargs: object) -> None:
+            assert "course_key" not in kwargs
+            calls.append(kwargs)
+
+    class _FakeBlockCompletion:
+        objects = _FakeManager()
+
+    completion_mod = types.ModuleType("completion")
+    completion_models_mod = types.ModuleType("completion.models")
+    completion_models_mod.BlockCompletion = _FakeBlockCompletion  # type: ignore[attr-defined]
+
+    opaque_mod = types.ModuleType("opaque_keys")
+    opaque_edx_mod = types.ModuleType("opaque_keys.edx")
+    opaque_keys_mod = types.ModuleType("opaque_keys.edx.keys")
+    opaque_keys_mod.UsageKey = _FakeUsageKey  # type: ignore[attr-defined]
+
+    fake_user = _StubUser(id=42)
+    monkeypatch.setattr(grade_publisher, "_default_load_user", lambda uid: fake_user)
+    monkeypatch.setitem(sys.modules, "completion", completion_mod)
+    monkeypatch.setitem(sys.modules, "completion.models", completion_models_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys", opaque_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx", opaque_edx_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx.keys", opaque_keys_mod)
+
+    grade_publisher._default_emit_completion(
+        42,
+        "course-v1:Polban+CS101+2026",
+        "block-v1:Polban+CS101+2026+type@reejudge+block@p1",
+    )
+    assert len(calls) == 1
+    assert calls[0]["user"] is fake_user
+    assert calls[0]["block_key"].raw == "block-v1:Polban+CS101+2026+type@reejudge+block@p1"
+    assert calls[0]["completion"] == 1.0
+
+
 def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
     plugin_path = REPO_ROOT / "tutor_plugin" / "tutorreejudge" / "plugin.py"
     spec = importlib.util.spec_from_file_location("tutorreejudge_plugin_test", plugin_path)
