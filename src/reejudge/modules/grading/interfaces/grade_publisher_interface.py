@@ -5,6 +5,10 @@ from typing import Protocol
 from reejudge.modules.grading.dtos.grading_result_dto import GradePublishPayloadDTO
 
 
+class GradeSyncTargetNotFoundError(Exception):
+    """Raised when the host gradebook target (block or user) permanently does not exist."""
+
+
 class GradePublisherPort(Protocol):
     def publish_score(self, payload: GradePublishPayloadDTO) -> None: ...
 

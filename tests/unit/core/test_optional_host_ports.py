@@ -38,6 +38,7 @@ from reejudge.modules.contests.interfaces import (
 from reejudge.modules.contests.services import ContestService
 from reejudge.modules.grading.dtos.grading_result_dto import GradeSyncPlanDTO
 from reejudge.modules.grading.interfaces import (
+    GradeSyncTargetNotFoundError,
     InMemoryGradePublisher,
     NoOpGradePublisher,
     get_grade_publisher,
@@ -123,6 +124,28 @@ def test_grade_sync_service_marks_na_when_grade_publisher_is_none() -> None:
     assert service.sync_grade(plan) is True
     run.refresh_from_db()
     assert run.grade_sync_status == GradeSyncStatus.NA.value
+
+    class _MissingTargetPublisher:
+        def publish_score(self, payload: object) -> None:
+            del payload
+            raise GradeSyncTargetNotFoundError("block deleted")
+
+        def emit_completion(self, user_id: int, course_id: str, usage_key: str) -> None:
+            del user_id, course_id, usage_key
+
+    run.grade_sync_status = GradeSyncStatus.FAILED.value
+    run.save(update_fields=["grade_sync_status"])
+    missing_service = GradeSyncService(grade_publisher=_MissingTargetPublisher())
+    assert missing_service.sync_grade(plan) is True
+    run.refresh_from_db()
+    assert run.grade_sync_status == GradeSyncStatus.NA.value
+
+    failing_pub = InMemoryGradePublisher()
+    failing_pub.fail_next_publish_count = 1
+    failing_service = GradeSyncService(grade_publisher=failing_pub)
+    assert failing_service.sync_grade(plan) is False
+    run.refresh_from_db()
+    assert run.grade_sync_status == GradeSyncStatus.FAILED.value
 
     noop = NoOpGradePublisher()
     noop.publish_score(

@@ -4,6 +4,9 @@ from collections.abc import Callable
 from typing import TypeAlias
 
 from reejudge.modules.grading.dtos.grading_result_dto import GradePublishPayloadDTO
+from reejudge.modules.grading.interfaces.grade_publisher_interface import (
+    GradeSyncTargetNotFoundError,
+)
 
 UserLoader: TypeAlias = Callable[[int], object]
 BlockLoader: TypeAlias = Callable[[str, object], object]
@@ -13,13 +16,25 @@ CompletionEmitter: TypeAlias = Callable[[int, str, str], None]
 
 def _default_load_user(user_id: int) -> object:
     from django.contrib.auth import get_user_model
+    from django.core.exceptions import ObjectDoesNotExist
 
     user_model = get_user_model()
-    return user_model.objects.get(id=user_id)
+    try:
+        return user_model.objects.get(id=user_id)
+    except ObjectDoesNotExist as exc:
+        raise GradeSyncTargetNotFoundError(f"Host user {user_id} not found.") from exc
 
 
 def _default_load_block(usage_key: str, user: object) -> object:
+    from django.http import Http404
     from opaque_keys.edx.keys import UsageKey  # type: ignore[import-not-found]
+
+    try:
+        from xmodule.modulestore.exceptions import (  # type: ignore[import-not-found]
+            ItemNotFoundError,
+        )
+    except ImportError:
+        ItemNotFoundError = ()  # type: ignore[misc,assignment]
 
     parsed_key = UsageKey.from_string(usage_key)
     user_id = getattr(user, "id", None)
@@ -38,11 +53,18 @@ def _default_load_block(usage_key: str, user: object) -> object:
             )
         except ImportError:
             pass
+        except (Http404, ItemNotFoundError) as exc:
+            raise GradeSyncTargetNotFoundError(f"Host block {usage_key} not found.") from exc
 
     from xmodule.modulestore.django import modulestore  # type: ignore[import-not-found]
 
-    block = modulestore().get_item(parsed_key)
-    if block is not None and hasattr(block, "bind_for_student"):
+    try:
+        block = modulestore().get_item(parsed_key)
+    except ItemNotFoundError as exc:
+        raise GradeSyncTargetNotFoundError(f"Host block {usage_key} not found.") from exc
+    if block is None:
+        raise GradeSyncTargetNotFoundError(f"Host block {usage_key} not found.")
+    if hasattr(block, "bind_for_student"):
         bound = block.bind_for_student(user_id if user_id is not None else user)
         return bound if bound is not None else block
     return block

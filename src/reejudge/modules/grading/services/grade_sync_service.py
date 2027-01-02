@@ -9,7 +9,10 @@ from reejudge.modules.grading.dtos.grading_result_dto import (
     GradingRunRecordDTO,
 )
 from reejudge.modules.grading.helpers.score_aggregation_helper import should_emit_completion
-from reejudge.modules.grading.interfaces.grade_publisher_interface import GradePublisherPort
+from reejudge.modules.grading.interfaces.grade_publisher_interface import (
+    GradePublisherPort,
+    GradeSyncTargetNotFoundError,
+)
 from reejudge.modules.grading.repositories.grading_run_repository import GradingRunRepository
 from reejudge.modules.grading.repositories.user_problem_score_repository import (
     UserProblemScoreRepository,
@@ -94,6 +97,20 @@ class GradeSyncService:
             self._grading_run_repo.update_grade_sync_status(
                 plan.grading_run_id,
                 GradeSyncStatus.SYNCED.value,
+            )
+            return True
+        except GradeSyncTargetNotFoundError:
+            logger.warning(
+                "Phase 2 grade sync skipped: host target permanently missing; marking NA.",
+                extra={
+                    "submission_id": plan.submission_id,
+                    "grading_run_id": plan.grading_run_id,
+                    "usage_key": plan.usage_key,
+                },
+            )
+            self._grading_run_repo.update_grade_sync_status(
+                plan.grading_run_id,
+                GradeSyncStatus.NA.value,
             )
             return True
         except Exception:

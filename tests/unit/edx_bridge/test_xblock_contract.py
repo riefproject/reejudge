@@ -397,6 +397,53 @@ def test_default_emit_completion_calls_submit_completion_without_course_key(
     assert calls[0]["completion"] == 1.0
 
 
+def test_default_load_block_raises_target_not_found_when_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    from reejudge.edx_bridge.grade_publisher import _default_load_block
+    from reejudge.modules.grading.interfaces import GradeSyncTargetNotFoundError
+
+    class _FakeUsageKey:
+        def __init__(self, raw: str) -> None:
+            self.raw = raw
+            self.course_key = "course-v1:Polban+CS101+2026"
+
+        @classmethod
+        def from_string(cls, raw: str) -> _FakeUsageKey:
+            return cls(raw)
+
+    class _MissingStore:
+        def get_item(self, parsed_key: object) -> None:
+            del parsed_key
+            return None
+
+    opaque_mod = types.ModuleType("opaque_keys")
+    opaque_edx_mod = types.ModuleType("opaque_keys.edx")
+    opaque_keys_mod = types.ModuleType("opaque_keys.edx.keys")
+    opaque_keys_mod.UsageKey = _FakeUsageKey  # type: ignore[attr-defined]
+
+    xmodule_mod = types.ModuleType("xmodule")
+    xmodule_ms_mod = types.ModuleType("xmodule.modulestore")
+    xmodule_dj_mod = types.ModuleType("xmodule.modulestore.django")
+    xmodule_dj_mod.modulestore = lambda: _MissingStore()  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "opaque_keys", opaque_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx", opaque_edx_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx.keys", opaque_keys_mod)
+    monkeypatch.setitem(sys.modules, "xmodule", xmodule_mod)
+    monkeypatch.setitem(sys.modules, "xmodule.modulestore", xmodule_ms_mod)
+    monkeypatch.setitem(sys.modules, "xmodule.modulestore.django", xmodule_dj_mod)
+
+    with pytest.raises(GradeSyncTargetNotFoundError):
+        _default_load_block(
+            "block-v1:Polban+CS101+2026+type@reejudge+block@deleted",
+            _StubUser(id=42),
+        )
+
+
 def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:
     plugin_path = REPO_ROOT / "tutor_plugin" / "tutorreejudge" / "plugin.py"
     spec = importlib.util.spec_from_file_location("tutorreejudge_plugin_test", plugin_path)

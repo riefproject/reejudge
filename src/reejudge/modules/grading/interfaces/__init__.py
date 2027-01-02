@@ -3,6 +3,7 @@ from __future__ import annotations
 from reejudge.modules.grading.interfaces.grade_publisher_interface import (
     ContestLookupPort,
     GradePublisherPort,
+    GradeSyncTargetNotFoundError,
     InMemoryGradePublisher,
     NoOpGradePublisher,
 )
@@ -14,6 +15,7 @@ from reejudge.modules.grading.interfaces.grade_publisher_registry import (
 __all__ = [
     "ContestLookupPort",
     "GradePublisherPort",
+    "GradeSyncTargetNotFoundError",
     "InMemoryGradePublisher",
     "NoOpGradePublisher",
     "get_grade_publisher",
