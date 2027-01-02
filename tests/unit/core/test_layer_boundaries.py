@@ -170,3 +170,29 @@ def test_contests_controllers_and_services_do_not_bypass_repositories() -> None:
             "reejudge.modules.contests.repositories",
         ),
     )
+
+
+def test_core_modules_and_management_do_not_import_edx_bridge() -> None:
+    for subdir in ("core", "modules", "management"):
+        _assert_no_forbidden_imports(SRC_ROOT / subdir, ("reejudge.edx_bridge",))
+
+
+def test_core_modules_and_management_do_not_import_openedx_packages() -> None:
+    forbidden = (
+        "openedx",
+        "xmodule",
+        "lms",
+        "cms",
+        "common",
+        "opaque_keys",
+        "edx_django_utils",
+    )
+    for subdir in ("core", "modules", "management"):
+        _assert_no_forbidden_imports(SRC_ROOT / subdir, forbidden)
+
+
+def test_modules_do_not_import_django_auth_directly() -> None:
+    _assert_no_forbidden_imports(
+        SRC_ROOT / "modules",
+        ("django.contrib.auth",),
+    )
