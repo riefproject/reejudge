@@ -47,6 +47,7 @@ RUN apt-get update \
     && mkdir -p /opt/reejudge/gocache \
     && GOCACHE=/opt/reejudge/gocache GOPATH=/tmp/gopath HOME=/tmp go build std \
     && chmod -R a+rX,a-w /opt/reejudge/gocache \
+    && chmod 644 /opt/reejudge/gocache/trim.txt \
     && rm -rf /tmp/gopath
 
 COPY --from=isolate-builder /usr/local/bin/isolate /usr/local/bin/isolate

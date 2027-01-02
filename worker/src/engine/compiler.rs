@@ -18,6 +18,7 @@ const COMPILE_OUT_FILENAME: &str = "compile.out";
 const COMPILE_ERR_FILENAME: &str = "compile.err";
 const DEFAULT_INCLUDE_DIR: &str = "/opt/reejudge/include";
 const FALLBACK_GOCACHE_DIR: &str = "/tmp/gocache";
+const GOCACHE_TRIM_MAX_AGE_SECS: u64 = 3_600;
 
 #[derive(Debug, Clone)]
 pub struct CompileOutcome {
@@ -250,6 +251,7 @@ pub fn resolve_gocache_mount(env_pairs: &mut [(String, String)]) -> Option<Sandb
     }
     let host_path = PathBuf::from(&entry.1);
     if host_path.is_dir() {
+        refresh_gocache_trim_timestamp(&host_path);
         return Some(SandboxMount {
             host_path,
             sandbox_path: entry.1.clone(),
@@ -258,6 +260,33 @@ pub fn resolve_gocache_mount(env_pairs: &mut [(String, String)]) -> Option<Sandb
     }
     entry.1 = FALLBACK_GOCACHE_DIR.to_string();
     None
+}
+
+fn refresh_gocache_trim_timestamp(gocache_dir: &Path) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if now == 0 {
+        return;
+    }
+    let trim_path = gocache_dir.join("trim.txt");
+    let needs_refresh = match fs::read_to_string(&trim_path) {
+        Ok(raw) => match raw.trim().parse::<u64>() {
+            Ok(ts) => ts > now || now.saturating_sub(ts) >= GOCACHE_TRIM_MAX_AGE_SECS,
+            Err(_) => true,
+        },
+        Err(_) => true,
+    };
+    if needs_refresh {
+        if let Err(err) = fs::write(&trim_path, now.to_string()) {
+            tracing::warn!(
+                path = %trim_path.display(),
+                error = %err,
+                "failed to refresh GOCACHE trim.txt timestamp"
+            );
+        }
+    }
 }
 
 fn resolve_helper_include_mount(profile: &LanguageProfile) -> Option<SandboxMount> {

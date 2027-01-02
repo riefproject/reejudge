@@ -231,12 +231,26 @@ fn runtime_command_expands_memory_limit_mb_and_sorts_env() {
 
     let existing_dir = tempfile::tempdir().expect("tempdir");
     let existing_path = existing_dir.path().to_string_lossy().to_string();
-    let mut existing_env = vec![("GOCACHE".to_string(), existing_path.clone())];
-    let mount = reejudge_worker::engine::compiler::resolve_gocache_mount(&mut existing_env)
-        .expect("pre-warmed gocache should mount read-only");
-    assert!(mount.read_only);
-    assert_eq!(mount.sandbox_path, existing_path);
-    assert_eq!(existing_env[0].1, existing_path);
+    let trim_path = existing_dir.path().join("trim.txt");
+    for bad_ts in ["1000", "9999999999"] {
+        std::fs::write(&trim_path, bad_ts).expect("write trim.txt");
+        let mut existing_env = vec![("GOCACHE".to_string(), existing_path.clone())];
+        let mount = reejudge_worker::engine::compiler::resolve_gocache_mount(&mut existing_env)
+            .expect("pre-warmed gocache should mount read-only");
+        assert!(mount.read_only);
+        assert_eq!(mount.sandbox_path, existing_path);
+        assert_eq!(existing_env[0].1, existing_path);
+        let refreshed: u64 = std::fs::read_to_string(&trim_path)
+            .expect("read refreshed trim.txt")
+            .trim()
+            .parse()
+            .expect("numeric trim timestamp");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("epoch")
+            .as_secs();
+        assert!(refreshed <= now && now.saturating_sub(refreshed) < 60);
+    }
 
     let tiny = expand_run_command(&["-Xmx{memory_limit_mb}m".to_string()], "a", "b", 1024);
     assert_eq!(tiny, vec!["-Xmx16m".to_string()]);
