@@ -8,6 +8,7 @@ try:
     from edx_django_utils.plugins import PluginSettings, PluginURLs
     from openedx.core.djangoapps.plugins.constants import ProjectType, SettingsType
 
+    _HAS_OPENEDX_HOST = True
     _PLUGIN_APP_CONFIG: dict[str, Any] = {
         PluginURLs.CONFIG: {
             ProjectType.LMS: {
@@ -33,6 +34,7 @@ try:
         },
     }
 except ImportError:
+    _HAS_OPENEDX_HOST = False
     _PLUGIN_APP_CONFIG = {}
 
 
@@ -44,11 +46,16 @@ class ReejudgeConfig(AppConfig):
 
     def ready(self) -> None:
         from reejudge.core.contest_registry import register_contest_context_resolver
+        from reejudge.core.host_registry import register_user_identity_adapter
         from reejudge.edx_bridge.subsection_sync_signals import connect_subsection_sync_signals
         from reejudge.edx_bridge.subsection_sync_store import OpenEdxSubsectionSyncStore
         from reejudge.modules.contests.interfaces import register_subsection_sync_store
         from reejudge.modules.contests.repositories import ContestDeadlineResolver
 
         register_contest_context_resolver(ContestDeadlineResolver())
+        if _HAS_OPENEDX_HOST:
+            from reejudge.edx_bridge.identity_adapter import OpenEdxUserIdentityAdapter
+
+            register_user_identity_adapter(OpenEdxUserIdentityAdapter())
         register_subsection_sync_store(OpenEdxSubsectionSyncStore())
         connect_subsection_sync_signals()

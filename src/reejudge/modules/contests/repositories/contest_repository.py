@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from django.contrib.auth import get_user_model
 from django.db import transaction
 
 from reejudge.core.helpers.time_helper import to_utc, utc_now
+from reejudge.core.host_registry import get_user_identity_adapter
 from reejudge.core.interfaces.contest_context_interface import (
     ActiveExamBankLockDTO,
     ActiveExamSessionDTO,
     ExamWindowBlockDTO,
 )
+from reejudge.core.interfaces.identity_interface import UserIdentityPort
 from reejudge.core.types import is_set
 from reejudge.modules.contests.dtos.contest_dto import (
     ContestDTO,
@@ -73,6 +74,9 @@ def _to_contest_dto(contest: Contest) -> ContestDTO:
 
 
 class ContestRepository:
+    def __init__(self, *, identity_port: UserIdentityPort | None = None) -> None:
+        self._identity_port = identity_port
+
     def get_by_id(self, contest_id: int) -> ContestDTO | None:
         contest = Contest.objects.with_problems().filter(id=contest_id).first()
         return _to_contest_dto(contest) if contest is not None else None
@@ -229,32 +233,11 @@ class ContestRepository:
     ) -> dict[int, tuple[str, str]]:
         if not user_ids:
             return {}
-        user_model = get_user_model()
-        profile_names: dict[int, str] = {}
-        try:
-            from common.djangoapps.student.models import (  # type: ignore[import-not-found]
-                UserProfile,
-            )
-
-            profile_names = {
-                int(uid): str(name or "").strip()
-                for uid, name in UserProfile.objects.filter(user_id__in=user_ids).values_list(
-                    "user_id", "name"
-                )
-            }
-        except Exception:
-            profile_names = {}
-
-        identities: dict[int, tuple[str, str]] = {}
-        for uid, username, first_name, last_name in user_model.objects.filter(
-            id__in=user_ids
-        ).values_list("id", "username", "first_name", "last_name"):
-            int_uid = int(uid)
-            clean_username = str(username or "").strip()
-            full_name = f"{str(first_name or '').strip()} {str(last_name or '').strip()}".strip()
-            display_name = profile_names.get(int_uid) or full_name or clean_username
-            identities[int_uid] = (clean_username, display_name)
-        return identities
+        adapter = self._identity_port or get_user_identity_adapter()
+        identities = adapter.resolve_identities(user_ids)
+        return {
+            uid: (dto.username, dto.display_name) for uid, dto in identities.items()
+        }
 
 
 class ContestDeadlineResolver:

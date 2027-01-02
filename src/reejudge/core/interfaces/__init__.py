@@ -11,6 +11,11 @@ from reejudge.core.interfaces.contest_context_interface import (
     ContestContextResolverPort,
     ExamWindowBlockDTO,
 )
+from reejudge.core.interfaces.identity_interface import (
+    DjangoUserIdentityAdapter,
+    UserIdentityDTO,
+    UserIdentityPort,
+)
 from reejudge.core.interfaces.storage_interface import BundleStoragePort
 
 __all__ = [
@@ -19,7 +24,10 @@ __all__ = [
     "BundleStoragePort",
     "ContestContextResolverPort",
     "CourseAccessPort",
+    "DjangoUserIdentityAdapter",
     "ExamWindowBlockDTO",
     "JobBrokerPort",
     "OpenEdxOrDjangoAccessAdapter",
+    "UserIdentityDTO",
+    "UserIdentityPort",
 ]

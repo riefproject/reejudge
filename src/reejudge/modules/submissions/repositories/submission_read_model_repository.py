@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from django.contrib.auth import get_user_model
-
 from reejudge.core.enums import GradingStatus
+from reejudge.core.host_registry import get_user_identity_adapter
+from reejudge.core.interfaces.identity_interface import UserIdentityPort
 from reejudge.core.pagination import paginate_queryset
 from reejudge.modules.problems.models.problem_config_model import ProblemConfig
 from reejudge.modules.submissions.dtos.submission_dto import (
@@ -14,22 +14,6 @@ from reejudge.modules.submissions.dtos.submission_dto import (
 from reejudge.modules.submissions.models.submission_model import Submission
 from reejudge.modules.submissions.models.submission_read_model import SubmissionReadModel
 from reejudge.modules.submissions.models.submission_source_model import SubmissionSource
-
-
-def _resolve_username(user_id: int) -> str:
-    user_model = get_user_model()
-    username = user_model.objects.filter(id=user_id).values_list("username", flat=True).first()
-    return str(username) if username else ""
-
-
-def _resolve_usernames_bulk(user_ids: set[int]) -> dict[int, str]:
-    if not user_ids:
-        return {}
-    user_model = get_user_model()
-    return {
-        int(uid): str(uname or "")
-        for uid, uname in user_model.objects.filter(id__in=user_ids).values_list("id", "username")
-    }
 
 
 def _to_record_dto(
@@ -67,6 +51,12 @@ def _to_record_dto(
 
 
 class SubmissionReadModelRepository:
+    def __init__(self, *, identity_port: UserIdentityPort | None = None) -> None:
+        self._identity_port = identity_port
+
+    def _get_identity_port(self) -> UserIdentityPort:
+        return self._identity_port or get_user_identity_adapter()
+
     def upsert_for_submission(
         self,
         *,
@@ -109,7 +99,11 @@ class SubmissionReadModelRepository:
                 )
                 chapter = str(prob["chapter"] or "") if chapter is None else chapter
                 subchapter = str(prob["subchapter"] or "") if subchapter is None else subchapter
-        resolved_username = _resolve_username(user_id) if username is None else username
+        resolved_username = (
+            self._get_identity_port().get_username(user_id)
+            if username is None
+            else username
+        )
 
         SubmissionReadModel.objects.update_or_create(
             submission_id=submission_id,
@@ -254,7 +248,10 @@ class SubmissionReadModelRepository:
     def _backfill_submissions(self, submissions: list[Submission]) -> int:
         if not submissions:
             return 0
-        usernames = _resolve_usernames_bulk({sub.user_id for sub in submissions})
+        identities = self._get_identity_port().resolve_identities(
+            {sub.user_id for sub in submissions}
+        )
+        usernames = {uid: dto.username for uid, dto in identities.items()}
         synced = 0
         for sub in submissions:
             problem = sub.problem
