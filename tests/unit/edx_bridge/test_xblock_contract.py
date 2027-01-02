@@ -247,7 +247,15 @@ def test_open_edx_grade_publisher_sends_score_published_with_only_if_higher_fals
     sent_signals: list[dict[str, Any]] = []
     sent_completions: list[tuple[int, str, str]] = []
     fake_user = _StubUser(id=42)
-    fake_block = object()
+
+    class _FakeBlock:
+        def __init__(self) -> None:
+            self.saved = False
+
+        def save(self) -> None:
+            self.saved = True
+
+    fake_block = _FakeBlock()
 
     publisher = OpenEdxGradePublisher(
         user_loader=lambda uid: fake_user,
@@ -269,12 +277,70 @@ def test_open_edx_grade_publisher_sends_score_published_with_only_if_higher_fals
 
     assert len(sent_signals) == 1
     assert sent_signals[0]["block"] is fake_block
+    assert fake_block.saved is True
     assert sent_signals[0]["user"] is fake_user
     assert sent_signals[0]["raw_earned"] == 75.0
     assert sent_signals[0]["raw_possible"] == 100.0
     assert sent_signals[0]["only_if_higher"] is False
     assert sent_signals[0]["event_transaction_type"] == "reejudge.grade.updated"
     assert sent_completions == [(42, payload.course_id, payload.usage_key)]
+
+
+def test_default_load_block_handles_inplace_bind_for_student(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    from reejudge.edx_bridge.grade_publisher import _default_load_block
+
+    class _FakeUsageKey:
+        def __init__(self, raw: str) -> None:
+            self.raw = raw
+            self.course_key = "course-v1:Polban+CS101+2026"
+
+        @classmethod
+        def from_string(cls, raw: str) -> _FakeUsageKey:
+            return cls(raw)
+
+    class _FakeInPlaceBlock:
+        def __init__(self) -> None:
+            self.bound_user_id: object = None
+
+        def bind_for_student(self, user_id: object) -> None:
+            self.bound_user_id = user_id
+            return None
+
+    fake_block = _FakeInPlaceBlock()
+
+    class _FakeStore:
+        def get_item(self, parsed_key: object) -> _FakeInPlaceBlock:
+            del parsed_key
+            return fake_block
+
+    opaque_mod = types.ModuleType("opaque_keys")
+    opaque_edx_mod = types.ModuleType("opaque_keys.edx")
+    opaque_keys_mod = types.ModuleType("opaque_keys.edx.keys")
+    opaque_keys_mod.UsageKey = _FakeUsageKey  # type: ignore[attr-defined]
+
+    xmodule_mod = types.ModuleType("xmodule")
+    xmodule_ms_mod = types.ModuleType("xmodule.modulestore")
+    xmodule_dj_mod = types.ModuleType("xmodule.modulestore.django")
+    xmodule_dj_mod.modulestore = lambda: _FakeStore()  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "opaque_keys", opaque_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx", opaque_edx_mod)
+    monkeypatch.setitem(sys.modules, "opaque_keys.edx.keys", opaque_keys_mod)
+    monkeypatch.setitem(sys.modules, "xmodule", xmodule_mod)
+    monkeypatch.setitem(sys.modules, "xmodule.modulestore", xmodule_ms_mod)
+    monkeypatch.setitem(sys.modules, "xmodule.modulestore.django", xmodule_dj_mod)
+
+    loaded = _default_load_block(
+        "block-v1:Polban+CS101+2026+type@reejudge+block@p1",
+        _StubUser(id=42),
+    )
+    assert loaded is fake_block
+    assert fake_block.bound_user_id == 42
 
 
 def test_tutor_plugin_loads_patches_and_acl_has_no_comment_lines() -> None:

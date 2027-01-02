@@ -19,13 +19,32 @@ def _default_load_user(user_id: int) -> object:
 
 
 def _default_load_block(usage_key: str, user: object) -> object:
-    from opaque_keys.edx.keys import UsageKey
-    from xmodule.modulestore.django import modulestore  # type: ignore[import-not-found]
+    from opaque_keys.edx.keys import UsageKey  # type: ignore[import-not-found]
 
     parsed_key = UsageKey.from_string(usage_key)
+    user_id = getattr(user, "id", None)
+    if user_id is not None:
+        try:
+            from lms.djangoapps.courseware.block_render import (  # type: ignore[import-not-found]
+                load_single_xblock,
+            )
+
+            return load_single_xblock(
+                None,
+                int(user_id),
+                str(parsed_key.course_key),
+                usage_key,
+                will_recheck_access=False,
+            )
+        except ImportError:
+            pass
+
+    from xmodule.modulestore.django import modulestore  # type: ignore[import-not-found]
+
     block = modulestore().get_item(parsed_key)
-    if hasattr(block, "bind_for_student"):
-        return block.bind_for_student(user)
+    if block is not None and hasattr(block, "bind_for_student"):
+        bound = block.bind_for_student(user_id if user_id is not None else user)
+        return bound if bound is not None else block
     return block
 
 
@@ -78,6 +97,9 @@ class OpenEdxGradePublisher:
             event_transaction_id=payload.event_transaction_id,
             event_transaction_type=payload.event_transaction_type,
         )
+        save_fn = getattr(block, "save", None)
+        if callable(save_fn):
+            save_fn()
 
     def emit_completion(self, user_id: int, course_id: str, usage_key: str) -> None:
         self._emit_completion(user_id, course_id, usage_key)
