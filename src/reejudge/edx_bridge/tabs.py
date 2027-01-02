@@ -8,7 +8,8 @@ from urllib.parse import quote
 from web_fragments.fragment import Fragment
 
 from reejudge.core.constants import API_V1_PREFIX
-from reejudge.core.interfaces.access_interface import OpenEdxOrDjangoAccessAdapter, UserLike
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import UserLike
 
 try:
     from xmodule.tabs import CourseTab, TabFragmentViewMixin  # type: ignore[import-not-found]
@@ -34,9 +35,6 @@ except ImportError:
         def is_enabled(cls, course: object, user: object = None) -> bool:
             del course, user
             return True
-
-
-_access_adapter = OpenEdxOrDjangoAccessAdapter()
 
 
 def _extract_course_id(course: object) -> str:
@@ -100,7 +98,7 @@ class OnlineJudgeAdminTab(BaseReejudgeCourseTab):
 
     @classmethod
     def _has_tab_access(cls, user: UserLike, course_id: str) -> bool:
-        return _access_adapter.is_course_staff(user, course_id)
+        return get_course_access_adapter().is_course_staff(user, course_id)
 
 
 class OnlineJudgeTab(BaseReejudgeCourseTab):
@@ -113,4 +111,4 @@ class OnlineJudgeTab(BaseReejudgeCourseTab):
 
     @classmethod
     def _has_tab_access(cls, user: UserLike, course_id: str) -> bool:
-        return _access_adapter.is_enrolled(user, course_id)
+        return get_course_access_adapter().is_enrolled(user, course_id)

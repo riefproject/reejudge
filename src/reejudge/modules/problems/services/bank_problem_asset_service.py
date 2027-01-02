@@ -6,11 +6,8 @@ from django.conf import settings
 
 from reejudge.core.constants import DEFAULT_MAX_STATEMENT_ASSET_BYTES
 from reejudge.core.errors.exceptions import PermissionDeniedError, ResourceNotFoundError
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-    UserLike,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort, UserLike
 from reejudge.core.interfaces.storage_interface import StatementAssetStoragePort
 from reejudge.core.storage_adapter import DjangoStatementAssetStorageAdapter
 from reejudge.modules.problems.dtos.bank_problem_dto import (
@@ -42,7 +39,7 @@ class BankProblemAssetService:
             storage if storage is not None else DjangoStatementAssetStorageAdapter()
         )
         self._access_port: CourseAccessPort = (
-            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
+            access_port if access_port is not None else get_course_access_adapter()
         )
         self._bank_service = (
             bank_service

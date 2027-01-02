@@ -25,11 +25,8 @@ from reejudge.core.errors.exceptions import (
     ResourceNotFoundError,
 )
 from reejudge.core.helpers.time_helper import utc_now_ms
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-    UserLike,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort, UserLike
 from reejudge.core.interfaces.broker_interface import JobBrokerPort
 from reejudge.core.interfaces.storage_interface import BundleStoragePort
 from reejudge.core.storage_adapter import DjangoBundleStorageAdapter
@@ -152,7 +149,7 @@ class BundleService:
         )
         self._broker = broker
         self._access_port: CourseAccessPort = (
-            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
+            access_port if access_port is not None else get_course_access_adapter()
         )
         self._bank_service = bank_service
 

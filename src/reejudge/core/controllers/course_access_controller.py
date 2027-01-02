@@ -7,10 +7,8 @@ from rest_framework.response import Response
 
 from reejudge.core.controllers.responses import CourseAccessResponseSerializer
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort
 from reejudge.core.permissions.rbac_permissions import IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
 
@@ -24,9 +22,7 @@ class CourseAccessController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._access_port: CourseAccessPort = (
-            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
-        )
+        self._access_port: CourseAccessPort | None = access_port
 
     def get_course_id(self, request: Request) -> str:
         del request
@@ -48,8 +44,9 @@ class CourseAccessController(ReejudgeAPIView):
         },
     )
     def get(self, request: Request, course_id: str) -> Response:
-        is_course_staff = self._access_port.is_course_staff(request.user, course_id)
-        is_enrolled = is_course_staff or self._access_port.is_enrolled(request.user, course_id)
+        access_port = self._access_port or get_course_access_adapter()
+        is_course_staff = access_port.is_course_staff(request.user, course_id)
+        is_enrolled = is_course_staff or access_port.is_enrolled(request.user, course_id)
         payload = {
             "course_id": course_id,
             "is_enrolled": is_enrolled,

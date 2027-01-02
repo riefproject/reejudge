@@ -7,12 +7,14 @@ from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 from rest_framework.views import APIView
 
-from reejudge.core.interfaces import OpenEdxOrDjangoAccessAdapter
+from reejudge.core.host_registry import register_course_access_adapter, reset_host_registry
+from reejudge.core.interfaces import StandaloneDjangoAccessAdapter
 from reejudge.core.permissions import (
     IsCourseStaff,
     IsEnrolledOrStaff,
     IsSubmissionOwnerOrStaff,
 )
+from reejudge.edx_bridge.access_adapter import OpenEdxCourseAccessAdapter
 
 
 @dataclass
@@ -82,8 +84,28 @@ def test_is_submission_owner_or_staff_enforces_object_ownership() -> None:
 
 
 def test_access_adapter_handles_empty_course_id_without_parsing() -> None:
-    adapter = OpenEdxOrDjangoAccessAdapter()
-    learner = _StubUser(id=1, is_authenticated=True)
+    for adapter in (StandaloneDjangoAccessAdapter(), OpenEdxCourseAccessAdapter()):
+        learner = _StubUser(id=1, is_authenticated=True)
 
-    assert adapter.is_course_staff(learner, "") is False
-    assert adapter.is_enrolled(learner, "") is False
+        assert adapter.is_course_staff(learner, "") is False
+        assert adapter.is_enrolled(learner, "") is False
+
+
+def test_permissions_pick_up_runtime_registered_course_access_adapter() -> None:
+    class _DenyAllAccessAdapter:
+        def is_enrolled(self, user: object, course_id: str) -> bool:
+            return False
+
+        def is_course_staff(self, user: object, course_id: str) -> bool:
+            return False
+
+    staff = _StubUser(id=3, is_authenticated=True, is_staff=True)
+    view = _make_view("course-1")
+    try:
+        register_course_access_adapter(_DenyAllAccessAdapter())
+        assert IsCourseStaff().has_permission(_make_request(staff), view) is False
+        assert IsEnrolledOrStaff().has_permission(_make_request(staff), view) is False
+    finally:
+        reset_host_registry()
+
+    assert IsCourseStaff().has_permission(_make_request(staff), view) is True

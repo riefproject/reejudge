@@ -17,10 +17,8 @@ from reejudge.core.constants import (
 )
 from reejudge.core.enums import LanguageCode
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort
 from reejudge.core.pagination import get_pagination, paginate
 from reejudge.core.permissions import IsEnrolledOrStaff, IsSubmissionOwnerOrStaff
 from reejudge.core.views import ReejudgeAPIView
@@ -63,14 +61,19 @@ from reejudge.modules.submissions.services import (
 )
 
 
-def _is_actor_staff(request: Request, course_id: str, access_port: CourseAccessPort) -> bool:
-    return access_port.is_course_staff(request.user, course_id)
+def _is_actor_staff(
+    request: Request,
+    course_id: str,
+    access_port: CourseAccessPort | None,
+) -> bool:
+    port = access_port or get_course_access_adapter()
+    return port.is_course_staff(request.user, course_id)
 
 
 class ProblemSubmissionsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(
         self,
@@ -237,7 +240,7 @@ class ProblemSubmissionsController(ReejudgeAPIView):
 
 class ProblemCustomRunsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -288,7 +291,7 @@ class ProblemCustomRunsController(ReejudgeAPIView):
 
 class ProblemSamplesController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -325,7 +328,7 @@ class ProblemSamplesController(ReejudgeAPIView):
 
 class SubmissionDetailController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: SubmissionQueryService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -368,7 +371,7 @@ class SubmissionDetailController(ReejudgeAPIView):
 
 class SubmissionStatusController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -408,7 +411,7 @@ class SubmissionStatusController(ReejudgeAPIView):
 
 class CustomRunStatusController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -446,7 +449,7 @@ class CustomRunStatusController(ReejudgeAPIView):
 
 class CustomRunDetailController(ReejudgeAPIView):
     permission_classes = [IsSubmissionOwnerOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: StatusPollingService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -483,7 +486,7 @@ class CustomRunDetailController(ReejudgeAPIView):
 
 class CourseMySubmissionsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(
         self,
@@ -565,7 +568,7 @@ class CourseMySubmissionsController(ReejudgeAPIView):
 
 class ProblemEditorStateController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(
         self,
@@ -617,7 +620,7 @@ class ProblemEditorStateController(ReejudgeAPIView):
 
 class ProblemOutputOnlyInputsController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(self, service: CustomRunService | None = None, **kwargs: object) -> None:
         super().__init__(**kwargs)

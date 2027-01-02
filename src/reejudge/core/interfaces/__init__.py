@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
+    StandaloneDjangoAccessAdapter,
 )
 from reejudge.core.interfaces.broker_interface import JobBrokerPort
 from reejudge.core.interfaces.contest_context_interface import (
@@ -27,7 +27,7 @@ __all__ = [
     "DjangoUserIdentityAdapter",
     "ExamWindowBlockDTO",
     "JobBrokerPort",
-    "OpenEdxOrDjangoAccessAdapter",
+    "StandaloneDjangoAccessAdapter",
     "UserIdentityDTO",
     "UserIdentityPort",
 ]

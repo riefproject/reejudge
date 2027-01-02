@@ -5,10 +5,8 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff, IsEnrolledOrStaff
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.bundles.services.manifest_plan_adapter import BundleManifestPlanAdapter
@@ -38,7 +36,7 @@ from reejudge.modules.submissions.services.read_model_sync_adapter import (
 
 class ProblemByUsageKeyController(ReejudgeAPIView):
     permission_classes = [IsEnrolledOrStaff]
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     def __init__(
         self,
@@ -72,7 +70,8 @@ class ProblemByUsageKeyController(ReejudgeAPIView):
         query_serializer.is_valid(raise_exception=True)
         usage_key = query_serializer.validated_data["usage_key"]
         course_id = self._service.resolve_course_id_by_usage_key(usage_key)
-        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        access_port = self.access_port or get_course_access_adapter()
+        is_staff = access_port.is_course_staff(request.user, course_id)
         user_id = int(request.user.id) if getattr(request.user, "id", None) is not None else None
         summary = self._service.get_by_usage_key(
             usage_key,

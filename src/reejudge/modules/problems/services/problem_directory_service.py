@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 from reejudge.core.errors.exceptions import InvalidPayloadError, PermissionDeniedError
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-    UserLike,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort, UserLike
 from reejudge.modules.problems.dtos.directory_dto import (
     ProblemDirectoryFilterDTO,
     ProblemDirectoryPageDTO,
@@ -37,7 +34,7 @@ class ProblemDirectoryService:
         self._directory_store = directory_store
         self._metadata_sync = metadata_sync
         self._access_port: CourseAccessPort = (
-            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
+            access_port if access_port is not None else get_course_access_adapter()
         )
 
     def list_accessible_problems(

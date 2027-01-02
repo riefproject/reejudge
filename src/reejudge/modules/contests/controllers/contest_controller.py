@@ -8,10 +8,8 @@ from rest_framework.response import Response
 
 from reejudge.core.errors.error_response import ErrorEnvelopeResponseSerializer
 from reejudge.core.errors.exceptions import InvalidPayloadError
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort
 from reejudge.core.interfaces.contest_context_interface import ActiveExamSessionDTO
 from reejudge.core.views import ReejudgeAPIView
 from reejudge.modules.contests.controllers.base_contest_controller import (
@@ -58,7 +56,7 @@ def _serialize_exam_session(
 
 class CourseContestsListController(BaseCourseContestController[ContestService]):
     service_class = ContestService
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     @extend_schema(
         tags=["Contests"],
@@ -74,7 +72,9 @@ class CourseContestsListController(BaseCourseContestController[ContestService]):
         },
     )
     def get(self, request: Request, course_id: str) -> Response:
-        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        is_staff = (self.access_port or get_course_access_adapter()).is_course_staff(
+            request.user, course_id
+        )
         contests = self._service.list_course_contests(course_id, is_staff=is_staff)
         return Response(
             ContestListResponseSerializer({"results": contests}).data,
@@ -84,7 +84,7 @@ class CourseContestsListController(BaseCourseContestController[ContestService]):
 
 class ContestLeaderboardController(BaseCourseContestController[ContestService]):
     service_class = ContestService
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     @extend_schema(
         tags=["Contests"],
@@ -110,7 +110,9 @@ class ContestLeaderboardController(BaseCourseContestController[ContestService]):
         examples=[LEADERBOARD_RESPONSE_EXAMPLE],
     )
     def get(self, request: Request, course_id: str, contest_id: int) -> Response:
-        is_staff = self.access_port.is_course_staff(request.user, course_id)
+        is_staff = (self.access_port or get_course_access_adapter()).is_course_staff(
+            request.user, course_id
+        )
         mode = str(request.query_params.get("mode", "OFFICIAL"))
         board = self._service.get_leaderboard(
             course_id=course_id,
@@ -239,7 +241,7 @@ class ContestExamSessionFinishController(BaseCourseContestController[ContestServ
 
 class ContestExamSessionTabViolationController(BaseCourseContestController[ContestService]):
     service_class = ContestService
-    access_port: CourseAccessPort = OpenEdxOrDjangoAccessAdapter()
+    access_port: CourseAccessPort | None = None
 
     @extend_schema(
         tags=["Contests"],
@@ -260,7 +262,9 @@ class ContestExamSessionTabViolationController(BaseCourseContestController[Conte
         },
     )
     def post(self, request: Request, course_id: str, contest_id: int) -> Response:
-        if self.access_port.is_course_staff(request.user, course_id):
+        if (self.access_port or get_course_access_adapter()).is_course_staff(
+            request.user, course_id
+        ):
             raise InvalidPayloadError(
                 "Staff accounts are exempt from strict tab-focus enforcement.",
                 details={"contest_id": contest_id},

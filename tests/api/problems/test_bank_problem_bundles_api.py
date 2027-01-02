@@ -220,20 +220,20 @@ def test_bank_problem_bundle_rbac_shared_readonly_vs_owner(
         title="RBAC B",
     )
 
-    from reejudge.core.interfaces import access_interface
+    from reejudge.core import host_registry
 
-    def _fake_is_course_staff(_self: object, user: UserLike, course_id: str) -> bool:
-        if user.id == owner.id and course_id == COURSE_A:
-            return True
-        if user.id == other_staff.id and course_id == COURSE_B:
-            return True
-        return bool(user.is_staff or user.is_superuser)
+    class _FakeCourseAccessAdapter:
+        def is_enrolled(self, user: UserLike, course_id: str) -> bool:
+            return self.is_course_staff(user, course_id)
 
-    monkeypatch.setattr(
-        access_interface.OpenEdxOrDjangoAccessAdapter,
-        "is_course_staff",
-        _fake_is_course_staff,
-    )
+        def is_course_staff(self, user: UserLike, course_id: str) -> bool:
+            if user.id == owner.id and course_id == COURSE_A:
+                return True
+            if user.id == other_staff.id and course_id == COURSE_B:
+                return True
+            return bool(user.is_staff or user.is_superuser)
+
+    monkeypatch.setattr(host_registry, "_course_access_adapter", _FakeCourseAccessAdapter())
 
     with override_settings(MEDIA_ROOT=str(tmp_path)):
         owner_client = APIClient()

@@ -18,11 +18,8 @@ from reejudge.core.errors.exceptions import (
     PermissionDeniedError,
     ResourceNotFoundError,
 )
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-    UserLike,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort, UserLike
 from reejudge.core.types import is_set
 from reejudge.modules.problems.dtos.bank_problem_dto import (
     BankProblemDTO,
@@ -97,7 +94,7 @@ class BankProblemService:
             problem_repo if problem_repo is not None else ProblemConfigRepository()
         )
         self._access_port: CourseAccessPort = (
-            access_port if access_port is not None else OpenEdxOrDjangoAccessAdapter()
+            access_port if access_port is not None else get_course_access_adapter()
         )
         self._manifest_port = manifest_port
 

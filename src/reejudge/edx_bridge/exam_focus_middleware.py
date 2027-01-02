@@ -10,10 +10,8 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 
 from reejudge.core.contest_registry import get_contest_context_resolver
 from reejudge.core.errors.exception_handler import build_error_payload
-from reejudge.core.interfaces.access_interface import (
-    CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
-)
+from reejudge.core.host_registry import get_course_access_adapter
+from reejudge.core.interfaces.access_interface import CourseAccessPort
 from reejudge.core.interfaces.contest_context_interface import (
     ActiveExamSessionDTO,
     ContestContextResolverPort,
@@ -117,7 +115,7 @@ class ExamFocusMiddleware:
     ) -> None:
         self._get_response = get_response
         self._resolver_provider = resolver_provider or get_contest_context_resolver
-        self._access_port: CourseAccessPort = access_port or OpenEdxOrDjangoAccessAdapter()
+        self._access_port: CourseAccessPort | None = access_port
         self._allowed_keys_provider = allowed_keys_provider
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
@@ -171,7 +169,8 @@ class ExamFocusMiddleware:
         if session is None:
             return None
 
-        if self._access_port.is_course_staff(request.user, session.course_id):
+        access_port = self._access_port or get_course_access_adapter()
+        if access_port.is_course_staff(request.user, session.course_id):
             return None
 
         allowed_keys = self._resolve_allowed_keys(session)

@@ -15,7 +15,7 @@ from reejudge.core.host_registry import (
 )
 from reejudge.core.interfaces import (
     DjangoUserIdentityAdapter,
-    OpenEdxOrDjangoAccessAdapter,
+    StandaloneDjangoAccessAdapter,
     UserIdentityDTO,
 )
 from reejudge.edx_bridge.identity_adapter import OpenEdxUserIdentityAdapter
@@ -52,7 +52,7 @@ def test_host_registry_defaults_override_and_reset() -> None:
     try:
         reset_host_registry()
         assert get_host_capabilities() == HostCapabilitiesDTO()
-        assert isinstance(get_course_access_adapter(), OpenEdxOrDjangoAccessAdapter)
+        assert isinstance(get_course_access_adapter(), StandaloneDjangoAccessAdapter)
         assert isinstance(get_user_identity_adapter(), DjangoUserIdentityAdapter)
 
         custom_caps = HostCapabilitiesDTO(
@@ -74,7 +74,7 @@ def test_host_registry_defaults_override_and_reset() -> None:
 
         reset_host_registry()
         assert get_host_capabilities() == HostCapabilitiesDTO()
-        assert isinstance(get_course_access_adapter(), OpenEdxOrDjangoAccessAdapter)
+        assert isinstance(get_course_access_adapter(), StandaloneDjangoAccessAdapter)
         assert isinstance(get_user_identity_adapter(), DjangoUserIdentityAdapter)
     finally:
         reset_host_registry()

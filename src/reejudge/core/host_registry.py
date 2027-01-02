@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from reejudge.core.interfaces.access_interface import (
     CourseAccessPort,
-    OpenEdxOrDjangoAccessAdapter,
+    StandaloneDjangoAccessAdapter,
 )
 from reejudge.core.interfaces.identity_interface import (
     DjangoUserIdentityAdapter,
@@ -47,7 +47,7 @@ def register_course_access_adapter(adapter: CourseAccessPort | None) -> None:
 def get_course_access_adapter() -> CourseAccessPort:
     if _course_access_adapter is not None:
         return _course_access_adapter
-    return OpenEdxOrDjangoAccessAdapter()
+    return StandaloneDjangoAccessAdapter()
 
 
 def register_user_identity_adapter(adapter: UserIdentityPort | None) -> None:
