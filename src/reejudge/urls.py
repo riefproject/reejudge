@@ -4,7 +4,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from reejudge.core.constants import API_V1_PREFIX
-from reejudge.core.controllers import CourseAccessController
+from reejudge.core.controllers import CourseAccessController, HostCapabilitiesController
 
 app_name = "reejudge"
 
@@ -34,6 +34,11 @@ api_v1_patterns = [
         "docs/",
         SpectacularSwaggerView.as_view(url_name=f"{app_name}:{SCHEMA_URL_NAME}"),
         name=DOCS_URL_NAME,
+    ),
+    path(
+        "host/capabilities/",
+        HostCapabilitiesController.as_view(),
+        name="reejudge-host-capabilities",
     ),
     path(
         "courses/<str:course_id>/access/",
