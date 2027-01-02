@@ -66,7 +66,7 @@ class GradingResultProcessor:
         self,
         *,
         broker: JobBrokerPort,
-        grade_publisher: GradePublisherPort,
+        grade_publisher: GradePublisherPort | None = None,
         grading_run_repo: GradingRunRepository | None = None,
         telemetry_repo: GradingTelemetryRepository | None = None,
         user_score_repo: UserProblemScoreRepository | None = None,

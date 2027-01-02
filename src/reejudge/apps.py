@@ -46,21 +46,10 @@ class ReejudgeConfig(AppConfig):
 
     def ready(self) -> None:
         from reejudge.core.contest_registry import register_contest_context_resolver
-        from reejudge.core.host_registry import (
-            register_course_access_adapter,
-            register_user_identity_adapter,
-        )
-        from reejudge.edx_bridge.subsection_sync_signals import connect_subsection_sync_signals
-        from reejudge.edx_bridge.subsection_sync_store import OpenEdxSubsectionSyncStore
-        from reejudge.modules.contests.interfaces import register_subsection_sync_store
         from reejudge.modules.contests.repositories import ContestDeadlineResolver
 
         register_contest_context_resolver(ContestDeadlineResolver())
         if _HAS_OPENEDX_HOST:
-            from reejudge.edx_bridge.access_adapter import OpenEdxCourseAccessAdapter
-            from reejudge.edx_bridge.identity_adapter import OpenEdxUserIdentityAdapter
+            from reejudge.edx_bridge.bootstrap import configure_openedx_host_adapters
 
-            register_course_access_adapter(OpenEdxCourseAccessAdapter())
-            register_user_identity_adapter(OpenEdxUserIdentityAdapter())
-        register_subsection_sync_store(OpenEdxSubsectionSyncStore())
-        connect_subsection_sync_signals()
+            configure_openedx_host_adapters()

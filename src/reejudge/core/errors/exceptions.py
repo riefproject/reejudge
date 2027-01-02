@@ -120,6 +120,14 @@ class ExamSessionLockedError(ReejudgeError):
     )
 
 
+class HostCapabilityUnavailableError(ReejudgeError):
+    code = "HOST_CAPABILITY_UNAVAILABLE"
+    http_status = 501
+    default_message = (
+        "This host environment does not support the requested integration capability."
+    )
+
+
 class NoActiveTestcaseBundleError(ReejudgeError):
     code = "NO_ACTIVE_TESTCASE_BUNDLE"
     http_status = 409

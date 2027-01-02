@@ -6,6 +6,7 @@ from reejudge.core.errors.exception_handler import (
 )
 from reejudge.core.errors.exceptions import (
     BrokerUnavailableError,
+    HostCapabilityUnavailableError,
     InvalidHmacSignatureError,
     InvalidLanguageError,
     InvalidPayloadError,
@@ -21,6 +22,7 @@ from reejudge.core.errors.exceptions import (
 
 __all__ = [
     "BrokerUnavailableError",
+    "HostCapabilityUnavailableError",
     "InvalidHmacSignatureError",
     "InvalidLanguageError",
     "InvalidPayloadError",

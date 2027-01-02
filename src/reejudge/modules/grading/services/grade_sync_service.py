@@ -25,7 +25,7 @@ class GradeSyncService:
     def __init__(
         self,
         *,
-        grade_publisher: GradePublisherPort,
+        grade_publisher: GradePublisherPort | None = None,
         grading_run_repo: GradingRunRepository | None = None,
         user_score_repo: UserProblemScoreRepository | None = None,
         problem_repo: ProblemConfigRepository | None = None,
@@ -66,6 +66,12 @@ class GradeSyncService:
         )
 
     def sync_grade(self, plan: GradeSyncPlanDTO) -> bool:
+        if self._grade_publisher is None:
+            self._grading_run_repo.update_grade_sync_status(
+                plan.grading_run_id,
+                GradeSyncStatus.NA.value,
+            )
+            return True
         # Called strictly outside any oj_* DB transaction so LMS signals never hold row locks.
         payload = GradePublishPayloadDTO(
             user_id=plan.user_id,

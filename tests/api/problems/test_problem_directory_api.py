@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
 from reejudge.modules.problems.dtos import CourseProblemBlockDTO
+from reejudge.modules.problems.interfaces import (
+    get_problem_directory_store,
+    register_problem_directory_store,
+)
 from reejudge.modules.problems.models import ProblemConfig
 
 COURSE_ID = "course-v1:Polban+ASD1+2027"
@@ -62,10 +64,9 @@ def test_problem_directory_auto_sync_filters_and_manual_sync() -> None:
     learner_client = APIClient()
     learner_client.force_authenticate(user=learner)
 
-    with patch(
-        "reejudge.modules.problems.controllers.problem_directory_controller.OpenEdxProblemDirectoryStore",
-        return_value=fake_store,
-    ):
+    orig_store = get_problem_directory_store()
+    register_problem_directory_store(fake_store)
+    try:
         # Learner cannot access admin directory or sync
         assert (
             learner_client.get(f"/api/reejudge/v1/admin/courses/{COURSE_ID}/problems/").status_code
@@ -140,6 +141,8 @@ def test_problem_directory_auto_sync_filters_and_manual_sync() -> None:
         assert sync_resp.data["created_count"] == 1
         assert sync_resp.data["updated_count"] == 1
         assert sync_resp.data["total_problems"] == 3
+    finally:
+        register_problem_directory_store(orig_store)
 
 
 @pytest.mark.django_db

@@ -14,7 +14,7 @@ from reejudge.core.constants import (
     DEFAULT_RESULTS_RECLAIM_MIN_IDLE_MS,
 )
 from reejudge.core.interfaces.broker_interface import JobBrokerPort, ResultsStreamConsumerPort
-from reejudge.modules.grading.interfaces import GradePublisherPort, InMemoryGradePublisher
+from reejudge.modules.grading.interfaces import GradePublisherPort, get_grade_publisher
 from reejudge.modules.grading.processors import (
     EnqueueReconciler,
     GradeSyncReconciler,
@@ -30,16 +30,13 @@ def _default_consumer_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
 
 
-def _resolve_grade_publisher() -> GradePublisherPort:
-    try:
-        from reejudge.edx_bridge.grade_publisher import OpenEdxGradePublisher
-
-        return OpenEdxGradePublisher()
-    except ImportError:
-        logger.warning(
-            "OpenEdxGradePublisher not available; falling back to InMemoryGradePublisher."
+def _resolve_grade_publisher() -> GradePublisherPort | None:
+    publisher = get_grade_publisher()
+    if publisher is None:
+        logger.info(
+            "No GradePublisherPort registered; host gradebook sync disabled (standalone mode)."
         )
-        return InMemoryGradePublisher()
+    return publisher
 
 
 class Command(BaseCommand):
@@ -95,7 +92,9 @@ class Command(BaseCommand):
         resolved_stream: ResultsStreamConsumerPort = (
             stream_consumer or default_client  # type: ignore[assignment]
         )
-        resolved_publisher = grade_publisher or _resolve_grade_publisher()
+        resolved_publisher = (
+            grade_publisher if grade_publisher is not None else _resolve_grade_publisher()
+        )
         grade_sync_service = GradeSyncService(grade_publisher=resolved_publisher)
         result_processor = GradingResultProcessor(
             broker=resolved_broker,

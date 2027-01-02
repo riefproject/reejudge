@@ -9,7 +9,6 @@ from rest_framework.response import Response
 from reejudge.core.pagination import PageRequestDTO, get_pagination, paginate
 from reejudge.core.permissions.rbac_permissions import IsCourseStaff
 from reejudge.core.views import ReejudgeAPIView
-from reejudge.edx_bridge.problem_directory_store import OpenEdxProblemDirectoryStore
 from reejudge.modules.problems.controllers.requests.problem_config_request import (
     AdminCourseProblemsQuerySerializer,
 )
@@ -19,6 +18,7 @@ from reejudge.modules.problems.controllers.responses import (
     ProblemDirectorySyncResponseSerializer,
 )
 from reejudge.modules.problems.dtos.directory_dto import ProblemDirectoryFilterDTO
+from reejudge.modules.problems.interfaces import get_problem_directory_store
 from reejudge.modules.problems.services.problem_directory_service import ProblemDirectoryService
 from reejudge.modules.submissions.services.read_model_sync_adapter import (
     SubmissionReadModelMetadataSyncAdapter,
@@ -75,13 +75,14 @@ class AdminCourseProblemsController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._service = (
-            service
-            if service is not None
-            else ProblemDirectoryService(
-                directory_store=OpenEdxProblemDirectoryStore(),
-                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
-            )
+        self._service = service
+
+    def _get_service(self) -> ProblemDirectoryService:
+        if self._service is not None:
+            return self._service
+        return ProblemDirectoryService(
+            directory_store=get_problem_directory_store(),
+            metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
         )
 
     def get_course_id(self, request: Request) -> str:
@@ -117,7 +118,7 @@ class AdminCourseProblemsController(ReejudgeAPIView):
         query.is_valid(raise_exception=True)
         page_req = get_pagination(request)
 
-        directory_page = self._service.list_course_problems(
+        directory_page = self._get_service().list_course_problems(
             course_id,
             _to_directory_filter_dto(query.validated_data, page_req),
         )
@@ -202,13 +203,14 @@ class AdminCourseProblemsSyncController(ReejudgeAPIView):
         **kwargs: object,
     ) -> None:
         super().__init__(**kwargs)
-        self._service = (
-            service
-            if service is not None
-            else ProblemDirectoryService(
-                directory_store=OpenEdxProblemDirectoryStore(),
-                metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
-            )
+        self._service = service
+
+    def _get_service(self) -> ProblemDirectoryService:
+        if self._service is not None:
+            return self._service
+        return ProblemDirectoryService(
+            directory_store=get_problem_directory_store(),
+            metadata_sync=SubmissionReadModelMetadataSyncAdapter(),
         )
 
     def get_course_id(self, request: Request) -> str:
@@ -232,7 +234,7 @@ class AdminCourseProblemsSyncController(ReejudgeAPIView):
     )
     def post(self, request: Request, course_id: str) -> Response:
         del request
-        result = self._service.sync_course_problems(course_id)
+        result = self._get_service().sync_course_problems(course_id)
         return Response(
             ProblemDirectorySyncResponseSerializer(result).data,
             status=status.HTTP_200_OK,

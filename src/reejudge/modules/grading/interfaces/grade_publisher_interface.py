@@ -15,6 +15,16 @@ class ContestLookupPort(Protocol):
     def list_contest_ids_for_problem(self, problem_id: int) -> list[int]: ...
 
 
+class NoOpGradePublisher:
+    """Explicit no-op GradePublisherPort for standalone hosts without an LMS gradebook."""
+
+    def publish_score(self, payload: GradePublishPayloadDTO) -> None:
+        del payload
+
+    def emit_completion(self, user_id: int, course_id: str, usage_key: str) -> None:
+        del user_id, course_id, usage_key
+
+
 class InMemoryGradePublisher:
     def __init__(self) -> None:
         self.published_scores: list[GradePublishPayloadDTO] = []

@@ -10,6 +10,7 @@ from reejudge.core.enums import LanguageCode, ScoreboardVisibility, ScoringStyle
 from reejudge.core.errors.exceptions import (
     ConflictError,
     ContestNotStartedError,
+    HostCapabilityUnavailableError,
     InvalidLanguageError,
     InvalidPayloadError,
     ResourceNotFoundError,
@@ -397,6 +398,11 @@ class ContestService:
             raise InvalidPayloadError(
                 "Contest is not bound to any Open edX subsection.",
                 details={"contest_id": contest_id},
+            )
+        if self._subsection_sync_store is None:
+            raise HostCapabilityUnavailableError(
+                "Host does not support courseware subsection sync.",
+                details={"capability": "subsection_sync", "contest_id": contest_id},
             )
         return self._apply_studio_snapshot_to_contest(contest)
 
@@ -798,7 +804,13 @@ class ContestService:
         subsection_usage_key: str,
     ) -> SubsectionSnapshotDTO | None:
         if self._subsection_sync_store is None:
-            return None
+            raise HostCapabilityUnavailableError(
+                "Host does not support courseware subsection binding.",
+                details={
+                    "capability": "subsection_sync",
+                    "bound_subsection_usage_key": subsection_usage_key,
+                },
+            )
         snapshot = self._subsection_sync_store.get_subsection_snapshot(subsection_usage_key)
         if snapshot is None:
             raise ResourceNotFoundError(
